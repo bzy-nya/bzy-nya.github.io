@@ -134,7 +134,11 @@ class ComponentRouter {
         if (this.currentRoute?.path === path) {
             if (this.currentRoute.subHash !== subHash) {
                 this.currentRoute.subHash = subHash;
-                this.scrollToSubHash(subHash);
+                if (subHash) {
+                    this.scrollToSubHash(subHash);
+                } else {
+                    this.scrollToTop('smooth');
+                }
             }
             return;
         }
@@ -155,11 +159,16 @@ class ComponentRouter {
             return;
         }
         
-        const didTransition = await this.performTransition(config, params, path, subHash);
+        const hadPreviousRoute = Boolean(this.currentRoute);
+        const didTransition = await this.performTransition(config, params, path, subHash, {
+            resetScroll: !subHash && hadPreviousRoute
+        });
 
         if (didTransition) {
             this.currentRoute = { path, config, params, subHash };
-            this.scrollToSubHash(subHash, 'auto');
+            if (subHash) {
+                this.scrollToSubHash(subHash, 'auto');
+            }
         }
 
         const pendingPath = this.pendingPath;
@@ -173,7 +182,7 @@ class ComponentRouter {
     /**
      * 执行组件切换和路由处理
      */
-    async performTransition(config, params, path, subHash = '') {
+    async performTransition(config, params, path, subHash = '', options = {}) {
         this.isTransitioning = true;
         const previousComponents = Array.from(this.activeComponents);
         const rollbackHandlers = [];
@@ -208,7 +217,9 @@ class ComponentRouter {
                 }), 'beforeLeave');
             }
 
-            await this.switchComponents(config.components);
+            await this.switchComponents(config.components, {
+                resetScroll: Boolean(options.resetScroll)
+            });
 
             if (config.afterEnter) {
                 this.assertTransitionResult(await config.afterEnter(context), 'afterEnter');
@@ -229,6 +240,18 @@ class ComponentRouter {
         } finally {
             this.isTransitioning = false;
         }
+    }
+
+    scrollToTop(behavior = 'auto') {
+        if (typeof window.scrollTo !== 'function') {
+            return;
+        }
+
+        window.scrollTo({
+            top: 0,
+            left: 0,
+            behavior
+        });
     }
 
     scrollToSubHash(subHash, behavior = 'smooth') {
@@ -260,7 +283,7 @@ class ComponentRouter {
     /**
      * 切换组件显示状态 - 统一动画管理
      */
-    async switchComponents(targetComponents) {
+    async switchComponents(targetComponents, { resetScroll = false } = {}) {
         // 找出需要隐藏和显示的组件
         const toHide = Array.from(this.activeComponents).filter(c => !targetComponents.includes(c));
         const toShow = targetComponents.filter(c => !this.activeComponents.has(c));
@@ -268,6 +291,10 @@ class ComponentRouter {
         // 隐藏组件 - 统一淡出动画
         if (toHide.length > 0) {
             await this.hideComponents(toHide);
+        }
+
+        if (resetScroll) {
+            this.scrollToTop('auto');
         }
         
         // 显示组件 - 统一淡入动画

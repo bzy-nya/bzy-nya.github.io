@@ -19,10 +19,10 @@
 
     <!-- KaTeX CSS for math rendering -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.17.0/dist/katex.min.css" integrity="sha384-vlBdW0r3AcZO/HboRPznQNowvexd3fY8qHOWkBi5q7KGgqJ+F48+DceybYmrVbmB" crossorigin="anonymous">
-    
+
     <!-- Marked.js for markdown parsing -->
     <script src="https://cdn.jsdelivr.net/npm/marked@11.1.1/marked.min.js"></script>
-    
+
     <!-- Prism.js for code highlighting -->
     <link href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css" rel="stylesheet" />
     <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-core.min.js"></script>
@@ -47,7 +47,7 @@
             <!-- Icons will be loaded here -->
         </defs>
     </svg>
-    
+
     <script>
         // Load external SVG icons
         fetch('asset/image/icons.svg')
@@ -56,7 +56,7 @@
                 const parser = new DOMParser();
                 const svgDoc = parser.parseFromString(svgText, 'image/svg+xml');
                 const defs = svgDoc.querySelector('defs');
-                
+
                 if (defs) {
                     // Find our placeholder SVG and its defs
                     const placeholderSvg = document.querySelector('svg[width="0"][height="0"] defs');
@@ -177,15 +177,15 @@
                 <section class="section home-surface surface-biography">
                     <h2 class="section-title"><svg class="icon small deco" aria-hidden="true"><use href="#px-sparkle"/></svg> Biography <svg class="icon small deco" aria-hidden="true"><use href="#px-sparkle"/></svg></h2>
                     <div class="section-content">
-                        <p>I am Cirno Nya(Can Zhou), and I am a graduate student in the <a href="https://tcs.nju.edu.cn">Theory Group</a> in the <a href="https://cs.nju.edu.cn">Department of Computer Science and Technology</a> at <a href="https://www.nju.edu.cn">Nanjing University</a>, where I was fortunate to have <a href="https://tcs.nju.edu.cn/yinyt/">Prof. Yitong Yin</a> be my advisor.</p>
+                        <p>I am Cirno Nya (Can Zhou), and I am a graduate student in the <a href="https://tcs.nju.edu.cn">Theory Group</a> in the <a href="https://cs.nju.edu.cn">Department of Computer Science and Technology</a> at <a href="https://www.nju.edu.cn">Nanjing University</a>, where I was fortunate to have <a href="https://tcs.nju.edu.cn/yinyt/">Prof. Yitong Yin</a> be my advisor.</p>
                         <div class="pixel-divider"></div>
                         <div class="bio-grid">
                             <div class="bio-col">
                                 <h3 class="sub-title"><svg class="icon small" style="margin-right: 12px;" aria-hidden="true"><use href="#px-star"/></svg>Research Interests</h3>
                                 <ul class="research-list">
                                     <li>Probabilistic Methods</li>
-                                    <li>Counting and Sampling algorithms</li>
-                                    <li>Algorithmic Lovász local lemma</li>
+                                    <li>Counting and Sampling Algorithms</li>
+                                    <li>Algorithmic Lovász Local Lemma</li>
                                 </ul>
                             </div>
                             <div class="bio-col">
@@ -211,7 +211,7 @@
                         </div>
                     </div>
                 </section>
-                
+
                 <section class="section home-surface surface-publications">
                     <h2 class="section-title"><svg class="icon small deco" aria-hidden="true"><use href="#px-sparkle"/></svg> Publications <svg class="icon small deco" aria-hidden="true"><use href="#px-sparkle"/></svg></h2>
                     <div class="pixel-divider"></div>
@@ -224,8 +224,8 @@
                 <!-- 博客内容将由 blog.js 动态加载 -->
                 <section class="section home-surface surface-blog-list">
                     <h2 class="section-title">
-                        <svg class="icon small deco" aria-hidden="true"><use href="#px-sparkle"/></svg> 
-                        Blog Posts 
+                        <svg class="icon small deco" aria-hidden="true"><use href="#px-sparkle"/></svg>
+                        Blog Posts
                         <svg class="icon small deco" aria-hidden="true"><use href="#px-sparkle"/></svg>
                     </h2>
                     <div class="pixel-divider"></div>
@@ -319,7 +319,7 @@
     <script defer src="https://cdn.jsdelivr.net/npm/katex@0.17.0/dist/contrib/auto-render.min.js" integrity="sha384-bjyGPfbij8/NDKJhSGZNP/khQVgtHUE5exjm4Ydllo42FwIgYsdLO2lXGmRBf5Mz" crossorigin="anonymous"></script>
     <!-- Scripts -->
     <script src="asset/js/router.js"></script>
-    <script src="blogs/blog.js"></script>    
+    <script src="blogs/blog.js"></script>
     <script src="asset/js/particles.js"></script>
     <script src="asset/js/christmas.js"></script>
     <script src="asset/js/main.js"></script>
