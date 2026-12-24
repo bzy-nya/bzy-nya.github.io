@@ -34,15 +34,7 @@ class GeneticAlgorithm {
     createInitialPopulation() {
         this.population = [];
         for (let i = 0; i < this.populationSize; i++) {
-            // 神经网络输入(7个):
-            // 1. 恐龙当前高度（距地面）
-            // 2. 恐龙垂直速度
-            // 3. 到下一个障碍物的水平距离
-            // 4. 下一个障碍物的高度
-            // 5. 下一个障碍物的宽度
-            // 6. 当前游戏速度
-            // 隐藏层: 12个神经元（增加以处理更复杂的决策）
-            // 输出: 3个动作 [跳跃, 不动, 蹲下]
+            // 七项观测由 Dino.getNetworkInputs 定义，三个输出分别为跳跃、等待、蹲下。
             const individual = new NeuralNetwork(7, 12, 3);
             // GA 初始化不应默认偏向 idle（否则容易全体早死、适应度信号极弱）
             individual.neutralizeOutputBias();
@@ -159,9 +151,8 @@ class GeneticAlgorithm {
     }
 
     // GA 专属适应度函数（统一入口，避免散落在 Dino/game 中）
-    computeFitness({ score, aliveTime, obstaclesPassed, jumpCount, crouchCount, invalidJumps, crouchAvoids = 0, invalidCrouches = 0 }) {
+    computeFitness({ score, obstaclesPassed, jumpCount, crouchCount, invalidJumps, crouchAvoids = 0, invalidCrouches = 0 }) {
         const safeScore = Number.isFinite(score) ? score : 0;
-        const safeTime = Number.isFinite(aliveTime) ? aliveTime : 0;
         const safeObstacles = Number.isFinite(obstaclesPassed) ? obstaclesPassed : 0;
         const safeJumps = Number.isFinite(jumpCount) ? jumpCount : 0;
         const safeCrouches = Number.isFinite(crouchCount) ? crouchCount : 0;
@@ -185,21 +176,13 @@ class GeneticAlgorithm {
         fitness -= safeJumps * 1;
         fitness -= safeCrouches * 0.5;
 
-        return Math.max(1, fitness);
+        // 两类成功过障次数的几何平均，避免仅靠连续起跳的策略过早占满种群。
+        const variedPasses = Math.sqrt(Math.max(0, safeCrouchAvoids * (safeObstacles - safeCrouchAvoids)));
+        return Math.max(1, fitness) + 100 * variedPasses;
     }
 
     computeFitnessForDino(dino) {
-        if (!dino) return 1;
-        return this.computeFitness({
-            score: dino.score || 0,
-            aliveTime: dino.aliveTime || 0,
-            obstaclesPassed: dino.obstaclesPassed || 0,
-            jumpCount: dino.jumpCount || 0,
-            crouchCount: dino.crouchCount || 0,
-            invalidJumps: dino.invalidJumps || 0,
-            crouchAvoids: dino.crouchAvoids || 0,
-            invalidCrouches: dino.invalidCrouches || 0
-        });
+        return dino ? this.computeFitness(dino) : 1;
     }
     
     // 选择父母（混合选择策略）
@@ -245,8 +228,17 @@ class GeneticAlgorithm {
         return best || this.population[0];
     }
     
+    // 隐层 sigmoid 非零均值容易令同一输出在所有场景下占优。
+    // 用已见赛道的平均输入对齐三个输出的基线，保留各自对输入变化的响应。
+    centerOutputs(brain, inputMean) {
+        const { hidden } = brain.getDetailedActivations(inputMean);
+        brain.weightsHiddenOutput.forEach((weights, i) => {
+            brain.biasOutput[i][0] = -weights.reduce((sum, w, j) => sum + w * hidden[j], 0);
+        });
+    }
+
     // 创建下一代
-    createNextGeneration() {
+    createNextGeneration(inputMean = null) {
         const newPopulation = [];
         const prevPop = this.population.slice();
         const newLineage = [];
@@ -290,25 +282,30 @@ class GeneticAlgorithm {
             
             let child;
             let method;
+            let from;
             
             // 使用正确的交叉概率
             if (Math.random() < this.crossoverRate) {
                 child = parent1.crossover(parent2);
                 method = 'crossover';
+                from = [p1Index, p2Index];
                 crossoverCount++;
             } else {
                 // 优先复制更优秀的父母
-                const p1Fitness = this.fitnessScores[indexMap.get(parent1)] || 0;
-                const p2Fitness = this.fitnessScores[indexMap.get(parent2)] || 0;
-                child = (p1Fitness >= p2Fitness ? parent1 : parent2).copy();
+                const p1Fitness = this.fitnessScores[p1Index] || 0;
+                const p2Fitness = this.fitnessScores[p2Index] || 0;
+                const sourceIndex = p1Fitness >= p2Fitness ? p1Index : p2Index;
+                child = prevPop[sourceIndex].copy();
                 method = 'copy';
+                from = [sourceIndex, null];
                 copyCount++;
             }
             
             // 变异
             child.mutate(this.mutationRate);
+            if (inputMean) this.centerOutputs(child, inputMean);
             newPopulation.push(child);
-            newLineage.push({ from: [p1Index, method === 'crossover' ? p2Index : null], method });
+            newLineage.push({ from, method });
         }
         
         console.log(`🧪 遗传操作: 交叉=${crossoverCount}, 复制=${copyCount}, 精英=${eliteProtectedCount}`);
@@ -335,6 +332,8 @@ class GeneticAlgorithm {
         }
         
         this.population = newPopulation;
+        // 上一代的下标已不再对应新个体。尚未评估时，排在最前的是保留的精英。
+        this.fitnessScores = new Array(this.populationSize).fill(0);
         this.generation++;
         this.lineageHistory.push(newLineage);
         
@@ -399,7 +398,9 @@ class GeneticAlgorithm {
 
     // 参数更新（提供统一入口，避免 UI 直接改字段导致 size/数组不同步）
     setPopulationSize(value) {
-        const newSize = Math.max(2, Math.min(200, Math.floor(value)));
+        const count = Math.floor(value);
+        if (!Number.isFinite(count)) return;
+        const newSize = Math.max(2, Math.min(200, count));
         if (newSize === this.populationSize && this.population.length === newSize) return;
 
         this.populationSize = newSize;
@@ -438,23 +439,24 @@ class GeneticAlgorithm {
             const earlyBest = Math.max(...recentGenerations.slice(0, 5));
             
             // 如果最近5代没有超过前5代，适度增加变异率增强探索
-            if (currentBest < earlyBest * 1.05 && this.stagnantGenerations >= 5) {
+            if (currentBest < earlyBest * 1.05 && this.stagnantGenerations >= 5 && this.mutationRate < 0.2) {
                 this.mutationRate = Math.min(0.2, this.mutationRate * 1.1);
                 console.log(`增强探索: mutation=${this.mutationRate.toFixed(3)}`);
             }
             
             // 如果有显著改进（>10%），降低变异率以稳定收敛
             if (currentBest > earlyBest * 1.1) {
-                this.mutationRate = Math.max(0.05, this.mutationRate * 0.95);
-                console.log(`稳定收敛: mutation=${this.mutationRate.toFixed(3)}`);
+                if (this.mutationRate > 0.05) {
+                    this.mutationRate = Math.max(0.05, this.mutationRate * 0.95);
+                    console.log(`稳定收敛: mutation=${this.mutationRate.toFixed(3)}`);
+                }
                 this.stagnantGenerations = 0;
             }
         }
         
-        // 长期停滞时重置变异率（但不改变其他参数）
+        // 长期停滞时保证至少 12% 的探索率，保留已有的更高设置。
         if (this.stagnantGenerations >= 15) {
-            console.log(`长期停滞(${this.stagnantGenerations}代)，重置变异率`);
-            this.mutationRate = 0.12;
+            this.mutationRate = Math.max(0.12, this.mutationRate);
             this.stagnantGenerations = 0;
         }
     }

@@ -1,3 +1,21 @@
+// 绘制和碰撞共用两帧像素块，避免把鸟周围的留白也算作身体。
+function makeBirdFrame(wing, tip) {
+    const rects = [
+        [15, 15, 16, 10], [10, 12, 8, 8], [30, 16, 8, 6], [8, 16, 3, 2],
+        wing, tip
+    ];
+    return {
+        rects,
+        left: Math.min(...rects.map(([x]) => x)),
+        right: Math.max(...rects.map(([x, , w]) => x + w)),
+        top: Math.min(...rects.map(([, y]) => y)),
+        bottom: Math.max(...rects.map(([, y, , h]) => y + h))
+    };
+}
+
+const BIRD_WINGS_UP = makeBirdFrame([12, 8, 12, 4], [16, 4, 8, 4]);
+const BIRD_WINGS_DOWN = makeBirdFrame([12, 25, 12, 4], [16, 29, 8, 4]);
+
 class Obstacle {
     constructor(x, groundY, type = 'cactus') {
         this.x = x;
@@ -10,7 +28,8 @@ class Obstacle {
         
         // 设置位置
         if (this.isFlying && this.flyingHeight) {
-            // 飞行障碍物根据指定高度设置位置
+            this.flightFrame = 0;
+            this.birdFrame = BIRD_WINGS_DOWN;
             this.y = this.groundY - this.flyingHeight;
         } else {
             // 地面障碍物
@@ -46,28 +65,14 @@ class Obstacle {
                 this.height = 45;
                 break;
             case 'bird_high':
-                this.width = 46;
-                this.height = 40;
-                this.isFlying = true;
-                this.flyingHeight = 100; // 高鸟：跳起更危险（站立一般可过）
-                break;
             case 'bird_medium':
-                this.width = 46;
-                this.height = 40;
-                this.isFlying = true;
-                this.flyingHeight = 70; // 中鸟：需要躲避（蹲下可过）
-                break;
             case 'bird_low':
-                this.width = 46;
-                this.height = 40;
-                this.isFlying = true;
-                this.flyingHeight = 55; // 低鸟：必须跳
-                break;
             case 'bird': // 保持兼容性，默认为中等高度
                 this.width = 46;
                 this.height = 40;
                 this.isFlying = true;
-                this.flyingHeight = 60;
+                // 按可见身体（底部 y + 25）定高，整个摆幅内高鸟可站、中鸟可蹲、低鸟须跳。
+                this.flyingHeight = this.type === 'bird_high' ? 100 : this.type === 'bird_low' ? 40 : 65;
                 break;
             default: // 'cactus'
                 this.width = 17;
@@ -81,15 +86,11 @@ class Obstacle {
         this.speed = gameSpeed;
         this.x -= this.speed;
         
-        // 飞行障碍物的上下飘动效果
-        if (this.isFlying && this.flyingHeight) {
-            const time = Date.now() * 0.005;
-            // 基于指定的flyingHeight进行上下飘动，幅度为±8像素
-            this.y = this.groundY - this.flyingHeight + Math.sin(time + this.x * 0.01) * 8;
-        } else if (this.type === 'bird') {
-            // 兼容性：旧的鸟类类型
-            const time = Date.now() * 0.005;
-            this.y = this.groundY - this.height - 20 + Math.sin(time + this.x * 0.01) * 10;
+        // 每次更新为 1/60 秒。暂停和训练倍速都不改变相同模拟帧下的飞行姿态。
+        if (this.isFlying) {
+            const seconds = ++this.flightFrame / 60;
+            this.y = this.groundY - this.flyingHeight + Math.sin(seconds * 5) * 4;
+            this.birdFrame = Math.sin(seconds * 10) > 0 ? BIRD_WINGS_UP : BIRD_WINGS_DOWN;
         }
     }
     
@@ -184,8 +185,6 @@ class Obstacle {
     drawBird(ctx) {
         const x = this.x;
         const y = this.y;
-        const time = Date.now() * 0.01;
-        const wingFlap = Math.sin(time) > 0;
         
         // 根据鸟类类型选择颜色
         let birdColor = '#535353'; // 默认颜色
@@ -205,33 +204,14 @@ class Obstacle {
         
         ctx.fillStyle = birdColor;
         
-        // 身体
-        ctx.fillRect(x + 15, y + 15, 16, 10);
-        
-        // 头部
-        ctx.fillRect(x + 10, y + 12, 8, 8);
-        
-        // 尾巴
-        ctx.fillRect(x + 30, y + 16, 8, 6);
-        
-        // 翅膀动画
-        if (wingFlap) {
-            // 翅膀向上
-            ctx.fillRect(x + 12, y + 8, 12, 4);
-            ctx.fillRect(x + 16, y + 4, 8, 4);
-        } else {
-            // 翅膀向下
-            ctx.fillRect(x + 12, y + 25, 12, 4);
-            ctx.fillRect(x + 16, y + 29, 8, 4);
+        for (const [dx, dy, w, h] of this.birdFrame.rects) {
+            ctx.fillRect(x + dx, y + dy, w, h);
         }
         
         // 眼睛
         ctx.fillStyle = 'white';
         ctx.fillRect(x + 12, y + 14, 2, 2);
         ctx.fillStyle = birdColor;
-        
-        // 喙
-        ctx.fillRect(x + 8, y + 16, 3, 2);
     }
     
     // 绘制双仙人掌
@@ -308,8 +288,20 @@ class Obstacle {
         }
     }
     
+    get collisionLeft() {
+        return this.x + (this.birdFrame?.left ?? 0);
+    }
+
+    get collisionRight() {
+        return this.x + (this.birdFrame?.right ?? this.width);
+    }
+
     // 获取碰撞盒
     getCollisionBox() {
+        if (this.birdFrame) {
+            const {left, right, top, bottom} = this.birdFrame;
+            return {x: this.x + left, y: this.y + top, width: right - left, height: bottom - top};
+        }
         return {
             x: this.x + this.collisionOffsetX,
             y: this.y + this.collisionOffsetY,
@@ -324,23 +316,7 @@ class ObstacleManager {
     constructor(groundY, canvasWidth) {
         this.groundY = groundY;
         this.canvasWidth = canvasWidth;
-        this.obstacles = [];
-        this.lastObstacleX = canvasWidth;
-        this.minDistance = 400; // 增加最小距离，降低密度
-        this.maxDistance = 700; // 增加最大距离
-        this.nextSpawnDistance = this.getRandomDistance();
-        
-        // 障碍物类型权重 - 增加鸟类出现频率
-        this.obstacleTypes = [
-            { type: 'cactus_small', weight: 20 },
-            { type: 'cactus_large', weight: 15 },
-            { type: 'cactus_double', weight: 15 },
-            { type: 'cactus_triple', weight: 12 },
-            { type: 'cactus_quad', weight: 8 },
-            { type: 'bird_high', weight: 5 },    // 高鸟：跳起反而危险
-            { type: 'bird_medium', weight: 12 }, // 中鸟：跳/蹲都可过
-            { type: 'bird_low', weight: 8 }      // 低鸟：必须跳
-        ];
+        this.reset();
     }
     
     // 更新所有障碍物
@@ -355,56 +331,40 @@ class ObstacleManager {
             }
         }
         
-        // 生成新障碍物
+        // 上一个障碍离开画布后也要走完预留间隔。
+        this.distanceSinceSpawn += gameSpeed;
         this.spawnObstacles();
     }
     
     // 生成新障碍物
     spawnObstacles() {
-        if (this.obstacles.length === 0 || 
-            this.obstacles[this.obstacles.length - 1].x < this.canvasWidth - this.nextSpawnDistance) {
-            
-            const obstacleType = this.getRandomObstacleType();
-            const x = this.canvasWidth + 50;
-            const obstacle = new Obstacle(x, this.groundY, obstacleType);
-            
-            this.obstacles.push(obstacle);
-            this.lastObstacleX = x;
-            this.nextSpawnDistance = this.getRandomDistance();
-        }
+        if (this.distanceSinceSpawn < this.nextSpawnDistance) return;
+        const obstacle = new Obstacle(this.canvasWidth + 50, this.groundY, this.getRandomObstacleType());
+        this.obstacles.push(obstacle);
+        this.distanceSinceSpawn = 0;
+        this.nextSpawnDistance = obstacle.width + this.getRandomDistance();
     }
     
     // 获取随机障碍物类型
     getRandomObstacleType() {
-        const totalWeight = this.obstacleTypes.reduce((sum, type) => sum + type.weight, 0);
-        let random = Math.random() * totalWeight;
-        
-        for (let type of this.obstacleTypes) {
-            random -= type.weight;
-            if (random <= 0) {
-                return type.type;
-            }
+        // 三种飞行高度算同一类。连续两次后从剩余类型中抽取，避免反复重抽。
+        const choices = this.repeatCount < 2 ? this.obstacleTypes :
+            this.obstacleTypes.filter(item => item.family !== this.lastFamily);
+        let roll = Math.random() * choices.reduce((sum, item) => sum + item.weight, 0);
+        let selected = choices[0];
+        for (const item of choices) {
+            selected = item;
+            if (roll < item.weight) break;
+            roll -= item.weight;
         }
-        
-        return 'cactus_small'; // 默认类型
+        this.repeatCount = selected.family === this.lastFamily ? this.repeatCount + 1 : 1;
+        this.lastFamily = selected.family;
+        return selected.type;
     }
     
-    // 获取随机距离 - 更随机的分布
+    // 从上一个障碍的尾缘开始算净空。
     getRandomDistance() {
-        // 使用更复杂的随机分布，包含偶尔出现的极短或极长距离
-        const rand = Math.random();
-        
-        if (rand < 0.1) {
-            // 10% 概率出现较短距离（紧张感）
-            return this.minDistance * 0.6 + Math.random() * (this.minDistance * 0.4);
-        } else if (rand < 0.2) {
-            // 10% 概率出现较长距离（缓解时间）
-            return this.maxDistance + Math.random() * (this.maxDistance * 0.5);
-        } else {
-            // 80% 概率正常范围，但使用非线性分布
-            const normalizedRand = Math.pow(Math.random(), 1.5); // 偏向较短距离
-            return this.minDistance + normalizedRand * (this.maxDistance - this.minDistance);
-        }
+        return this.minDistance + Math.random() * (this.maxDistance - this.minDistance);
     }
     
     // 绘制所有障碍物
@@ -420,53 +380,46 @@ class ObstacleManager {
     }
     
     // 重置
-    reset() {
+    reset(training = false) {
+        this.training = training;
         this.obstacles = [];
-        this.lastObstacleX = this.canvasWidth;
-        this.nextSpawnDistance = this.getRandomDistance();
+        this.lastFamily = null;
+        this.repeatCount = 0;
+        this.distanceSinceSpawn = 0;
+        this.nextSpawnDistance = 0;
+        this.gameSpeed = null;
+        this.adjustDifficulty(6);
     }
     
     // 调整难度
     adjustDifficulty(gameSpeed) {
-        // 根据游戏速度调整障碍物间距：速度越快，间距越大，避免出现“无解”场景。
-        const t = Math.max(0, gameSpeed - 6);
-        this.minDistance = 400 + t * 55;
-        this.maxDistance = 700 + t * 95;
+        if (this.gameSpeed === gameSpeed) return;
+        this.gameSpeed = gameSpeed;
+        // 当前起跳到落地需 33 帧，留足 40 帧再加反应距离，手动模式能连续起跳。
+        this.minDistance = 40 * gameSpeed + 180;
+        this.maxDistance = this.minDistance * 1.5;
 
-        // 随速度适度增加鸟类概率，但只生成中鸟/低鸟，保证可解。
-        if (gameSpeed > 9) {
-            this.obstacleTypes = [
-                { type: 'cactus_small', weight: 12 },
-                { type: 'cactus_large', weight: 10 },
-                { type: 'cactus_double', weight: 12 },
-                { type: 'cactus_triple', weight: 10 },
-                { type: 'cactus_quad', weight: 8 },
-                { type: 'bird_high', weight: 6 },
-                { type: 'bird_medium', weight: 22 },
-                { type: 'bird_low', weight: 12 }
-            ];
-        } else if (gameSpeed > 7) {
-            this.obstacleTypes = [
-                { type: 'cactus_small', weight: 15 },
-                { type: 'cactus_large', weight: 12 },
-                { type: 'cactus_double', weight: 15 },
-                { type: 'cactus_triple', weight: 12 },
-                { type: 'cactus_quad', weight: 8 },
-                { type: 'bird_high', weight: 5 },
-                { type: 'bird_medium', weight: 16 },
-                { type: 'bird_low', weight: 10 }
-            ];
-        } else {
-            this.obstacleTypes = [
-                { type: 'cactus_small', weight: 22 },
-                { type: 'cactus_large', weight: 18 },
-                { type: 'cactus_double', weight: 18 },
-                { type: 'cactus_triple', weight: 15 },
-                { type: 'cactus_quad', weight: 5 },
-                { type: 'bird_high', weight: 3 },
-                { type: 'bird_medium', weight: 10 },
-                { type: 'bird_low', weight: 4 }
-            ];
+        // 普通模式先出仙人掌，再逐步加入成组仙人掌和三种等概率的鸟。
+        const groups = Math.min(1, Math.max(0, (gameSpeed - 6) / 1.6));
+        const progress = Math.min(1, Math.max(0, (gameSpeed - 6.4) / 2.6));
+        // 训练开局约三分之一是中鸟，提速后回到普通模式的分布。
+        const practice = this.training ? 1 - progress : 0;
+        const highOrLow = progress / 9 + 0.05 * practice;
+        const medium = progress / 9 + 0.36 * practice;
+        const cactus = 1 - 2 * highOrLow - medium;
+        const single = cactus * (0.4 - 0.15 * groups);
+        this.obstacleTypes = [
+            { type: 'cactus_small', weight: single },
+            { type: 'cactus_large', weight: single },
+            { type: 'cactus_double', weight: cactus * 0.2 },
+            { type: 'cactus_triple', weight: cactus * 0.2 * groups },
+            { type: 'cactus_quad', weight: cactus * 0.1 * groups },
+            { type: 'bird_high', weight: highOrLow },
+            { type: 'bird_medium', weight: medium },
+            { type: 'bird_low', weight: highOrLow }
+        ].filter(item => item.weight > 0);
+        for (const item of this.obstacleTypes) {
+            item.family = item.type.startsWith('bird_') ? 'bird' : item.type;
         }
     }
 }

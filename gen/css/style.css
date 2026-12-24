@@ -390,10 +390,10 @@ input[type="range"]::-webkit-slider-thumb {
     transition: max-height 0.4s cubic-bezier(0.4, 0, 0.2, 1),
                 opacity 0.3s cubic-bezier(0.4, 0, 0.2, 1),
                 padding 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-    max-height: 200px; /* Set to approximate height of content */
+    max-height: 55vh;
     opacity: 1;
     padding: 15px;
-    overflow: hidden;
+    overflow: auto;
 }
 
 .map-controls.hidden {
@@ -654,4 +654,81 @@ input[type="range"]::-webkit-slider-thumb {
     background-color: rgba(70, 130, 180, 1);
     transform: translateY(-2px);
     box-shadow: 0 5px 15px rgba(0, 0, 0, 0.3);
+}
+
+/* The same floating zoom buttons as before, above the controls on narrow screens. */
+.zoom-controls {
+    position: absolute;
+    bottom: 20px;
+    right: 20px;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.zoom-button {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: none;
+    background-color: rgba(30, 30, 40, 0.75);
+    color: white;
+    font-size: 20px;
+    font-weight: bold;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+}
+
+.zoom-button:hover { background-color: rgba(50, 50, 60, 0.85); }
+.zoom-button:active { transform: translateY(1px); }
+.map-controls.hidden { overflow: hidden; }
+#strategySettings summary { cursor: pointer; }
+#strategyFields { margin-top: 10px; gap: 8px 20px; }
+#strategyFields label { min-width: 40%; }
+#strategyFields select { min-width: 0; margin-top: 0; }
+#aiStats .player-info { min-width: 0; }
+#aiStats .stats, .player-stats { flex: 0 0 84px; }
+.player-stats { margin-right: 13px; }
+#aiStats .stats-item { min-width: 36px; }
+.ai-player[hidden] { display: none; }
+.game-info-panel { width: 220px; }
+.turn-value { padding-inline: 0; }
+
+@media (max-width: 940px) {
+    .zoom-controls {
+        bottom: calc(var(--bar-height, 140px) + 32px);
+        right: 12px;
+        z-index: 9;
+    }
+}
+
+@media (max-width: 680px) {
+    .game-controls { gap: 8px; padding: 10px; }
+    .game-controls > button { padding: 7px 10px; }
+    .speed-controls { margin-left: 0; order: 1; }
+    .map-settings-btn { margin-left: 0; }
+    .control-row { gap: 8px; }
+    #strategyFields label { min-width: 100%; }
+    .game-info-panel { top: 8px; right: 8px; padding: 8px; }
+    .ai-stats { max-height: 23vh; gap: 2px; }
+    .ai-player { padding: 3px 6px; margin: 0; font-size: 13px; }
+    .turn-counter-panel { right: 8px; padding: 4px; }
+    .turn-value { padding: 1px; }
+}
+
+@media (max-height: 530px) {
+    .ai-stats { max-height: 28vh; }
+    .map-controls { max-height: 42vh; }
+    .game-controls { gap: 6px; padding: 8px; }
+}
+
+@media (max-width: 680px) and (max-height: 660px) {
+    .ai-stats { max-height: 14vh; }
+}
+
+@media (orientation: landscape) and (max-height: 560px) {
+    .zoom-controls { flex-direction: row; right: 106px; }
 }

@@ -37,7 +37,12 @@ class DinoGame {
         this.groundPattern = [];
         this.initGroundPattern();
         
-        // 统计数据
+        this.resetStats();
+        this.setupEventListeners();
+        this.gameLoop();
+    }
+
+    resetStats() {
         this.stats = {
             iteration: 0,
             aliveCount: 0,
@@ -45,12 +50,6 @@ class DinoGame {
             averageScore: 0,
             bestIndividual: null
         };
-        
-        // 事件监听
-        this.setupEventListeners();
-        
-        // 开始游戏循环
-        this.gameLoop();
     }
     
     // 初始化云朵
@@ -89,22 +88,18 @@ class DinoGame {
     
     // 设置事件监听器
     setupEventListeners() {
-        // 键盘事件
-        document.addEventListener('keydown', (e) => {
-            if (e.code === 'Space') {
-                e.preventDefault();
-                if (this.gameMode === 'MANUAL' && this.manualDino && !this.manualDino.isDead) {
-                    this.manualDino.jump(this.obstacleManager.getObstacles());
-                }
-            }
-        });
-        
-        // 鼠标点击事件
-        this.canvas.addEventListener('click', () => {
-            if (this.gameMode === 'MANUAL' && this.manualDino && !this.manualDino.isDead) {
+        const jump = () => {
+            if (this.isRunning && !this.isPaused && this.manualDino && !this.manualDino.isDead) {
                 this.manualDino.jump(this.obstacleManager.getObstacles());
             }
+        };
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' && this.gameMode === 'MANUAL') {
+                e.preventDefault();
+                jump();
+            }
         });
+        this.canvas.addEventListener('click', jump);
     }
     
     // 开始模拟（AI训练：GA 或 RL）
@@ -121,6 +116,7 @@ class DinoGame {
         // 确保切换模式或从手动返回时环境是干净的
         this.resetEnvironment();
         this.dinos = this.trainer.start(this);
+        this.updateStats();
     }
 
     // 开始手动游戏
@@ -133,6 +129,7 @@ class DinoGame {
         this.manualDino = new Dino(80, this.groundY);
         this.dinos = [this.manualDino];
         this.resetEnvironment();
+        this.updateStats();
     }
 
     setAIMode(mode) {
@@ -173,14 +170,15 @@ class DinoGame {
     
     // 更新游戏状态
     update() {
+        this.trainer?.beforeUpdate(this);
         this.frame++;
         
         // 更新游戏速度
         this.updateGameSpeed();
         
         // 更新障碍物
-        this.obstacleManager.update(this.gameSpeed);
         this.obstacleManager.adjustDifficulty(this.gameSpeed);
+        this.obstacleManager.update(this.gameSpeed);
 
         // 更新恐龙
         this.updateDinos();
@@ -196,8 +194,12 @@ class DinoGame {
     // 更新游戏速度
     updateGameSpeed() {
         // 随时间逐渐增加游戏速度，但需要保证可解：限制最高速度，并放缓增长。
-        const baseSpeed = 6;
         const isRLTraining = this.aiMode === 'RL' && this.gameMode === 'AI';
+        // 训练有时限，熟悉低速后轮换四档起速。手动游戏始终从 6 开始。
+        const round = this.trainer?.getProgressNumber() ?? 0;
+        const progress = isRLTraining ? (round - 50) / 80 : (round - 5) / 15;
+        const level = Math.max(0, Math.min(1, progress)) * (round % 4);
+        const baseSpeed = 6 + level * (isRLTraining ? 1.2 : 2);
         const speedIncrease = isRLTraining
             ? Math.floor(this.frame / 600) * 0.15 // RL：更慢的难度爬升
             : Math.floor(this.frame / 420) * 0.2;  // ~7秒 +0.2
@@ -219,20 +221,20 @@ class DinoGame {
             
             dino.update(this.gameSpeed, obstacles);
             
-            // 碰撞检测（只对活着的恐龙进行）
+            // 碰撞和通过障碍的结果一起计入本帧决策，再结算死亡。
             if (!dino.isDead) {
-                for (let obstacle of obstacles) {
+                for (const obstacle of obstacles) {
                     if (dino.checkCollision(obstacle)) {
                         dino.die();
-
-                        if (this.trainer) {
-                            this.trainer.onDinoDeath(this, dino);
-                        }
                         break;
                     }
                 }
+                this.trainer?.afterDinoUpdate(this, dino, obstacles);
+                // 不论死亡或达到训练时限，本帧都可能立即换代。
+                this.stats.highScore = Math.max(this.stats.highScore, dino.score);
+                if (dino.isDead) this.trainer?.onDinoDeath(this, dino);
             }
-            
+
             // 移除超出屏幕左侧的死亡恐龙
             if (dino.isDead && dino.x < -dino.width) {
                 this.dinos.splice(i, 1);
@@ -277,22 +279,22 @@ class DinoGame {
     resetEnvironment() {
         this.frame = 0;
         this.gameSpeed = 6;
-        this.obstacleManager.reset();
+        this.obstacleManager.reset(this.gameMode === 'AI' && this.isRunning);
     }
     
     // 完全重置游戏
-    reset() {
-        this.frame = 0;
-        this.gameSpeed = 6;
-        this.speedMultiplier = 1;
+    reset(mode = this.aiMode) {
         this.isRunning = false;
+        this.resetEnvironment();
+        this.resetStats();
+        this._accumulatorMs = 0;
+        this._lastFrameTs = null;
+        this.speedMultiplier = 1;
         this.isPaused = false;
-        this.obstacleManager.reset();
+        this.gameMode = 'AI';
         this.dinos = [];
         this.manualDino = null;
-
-        // 重置 trainer（对应当前 aiMode）
-        this.trainer = (typeof createTrainerForMode === 'function') ? createTrainerForMode(this.aiMode) : null;
+        this.setAIMode(mode);
         
         // 重置装饰
         this.initClouds();
@@ -312,11 +314,6 @@ class DinoGame {
             const totalScore = scores.reduce((a, b) => a + b, 0);
             this.stats.averageScore = scores.length ? totalScore / scores.length : 0;
 
-            const currentHighScore = scores.length ? Math.max(...scores) : 0;
-            if (currentHighScore > this.stats.highScore) {
-                this.stats.highScore = currentHighScore;
-            }
-            
             if (this.dinos.length) {
                 this.stats.bestIndividual = this.dinos.reduce((best, d) => 
                     d.score > best.score ? d : best
@@ -325,16 +322,15 @@ class DinoGame {
         } else if (this.manualDino) {
             this.stats.aliveCount = this.manualDino.isDead ? 0 : 1;
             this.stats.averageScore = this.manualDino.score;
-            if (this.manualDino.score > this.stats.highScore) {
-                this.stats.highScore = this.manualDino.score;
-            }
             this.stats.bestIndividual = this.manualDino.getStateInfo();
         }
     }
     
     // 暂停/继续游戏
     togglePause() {
+        if (!this.isRunning || this.manualDino?.isDead) return;
         this.isPaused = !this.isPaused;
+        this._lastFrameTs = null;
     }
     
     // 设置速度倍数

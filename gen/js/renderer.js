@@ -1,544 +1,249 @@
-import { SVGIcons } from './svgIcons.js';
+import { TileIcons } from './svgIcons.js';
 
-// Color constants for easier customization
-const COLORS = {
-    // Player colors (from generals.io)
-    PLAYERS: [
-        'rgba(255,0,0,0.9)',        // P1 - Red
-        'rgba(39,146,255,0.9)',     // P2 - Blue
-        'rgba(0,128,0,0.9)',        // P3 - Green
-        'rgba(0,128,128,0.9)',      // P4 - Teal
-        'rgba(250,140,1,0.9)',      // P5 - Orange
-        'rgba(240,50,230,0.9)',     // P6 - Pink
-        'rgba(128,0,128,0.9)',      // P7 - Purple
-        'rgba(155,1,1,0.9)',        // P8 - Dark Red
-        'rgba(179,172,50,0.7)',     // P9 - Yellow
-        'rgba(154,94,36,0.7)',      // P10 - Brown
-        'rgba(16,49,255,0.7)',      // P11 - Dark Blue
-        'rgba(89,76,165,0.7)',      // P12 - Lavender
-        'rgba(133,169,28,0.7)',     // P13 - Lime
-        'rgba(255,102,104,0.7)',    // P14 - Light Red
-        'rgba(180,127,202,0.7)',    // P15 - Mauve
-        'rgba(180,153,113,0.7)'     // P16 - Tan
-    ],
-    
-    // Terrain colors
-    TERRAIN: {
-        CITY: '#555',      // Darkest
-        MOUNTAIN: '#acacac',  // Medium
-        EMPTY: '#ddd',     // Lightest
-        NEUTRAL: '#555'    // For neutral entities
-    },
-    
-    // UI colors
-    UI: {
-        GRID_LINES: '#333',
-        CELL_BORDER: '#111',
-        TEXT: '#FFFFFF',
-        TEXT_SHADOW: 'rgba(0, 0, 0, 0.7)',
-        GAME_OVER_OVERLAY: 'rgba(0, 0, 0, 0.7)',
-        BACKGROUND: '#111',
-        ZOOM_BUTTON_BG: 'rgba(30, 30, 40, 0.75)',
-        ZOOM_BUTTON_HOVER: 'rgba(50, 50, 60, 0.85)'
-    }
-};
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+const TERRAIN = { empty: '#ddd', mountain: '#acacac', city: '#555' };
+const MIN_ZOOM = 0.6;
+const MAX_ZOOM = 6;
 
 export class Renderer {
     constructor(canvas) {
         this.canvas = canvas;
         this.ctx = canvas.getContext('2d');
-        
-        // Get the device pixel ratio
-        this.pixelRatio = window.devicePixelRatio || 1;
-        
-        this.cellSize = 0;
-        this.baseZoom = 1; // Base zoom level
-        this.zoomFactor = 1.2; // Increased initial zoom factor for larger map view
-        this.offsetX = 0;
-        this.offsetY = 0;
-        this.dragging = false;
-        this.lastMousePosition = { x: 0, y: 0 };
-        
-        // Explicitly initialize offsetInitialized to false to ensure initial centering
-        this.offsetInitialized = false;
-        
-        // Initialize SVG icons
-        this.svgIcons = {};
-        this.iconsLoaded = false;
-        this.loadSVGIcons();
-        
-        // Set up interaction event listeners
+        this.zoomFactor = 1;
+        this.icons = {};
+        this.loadIcons();
         this.setupInteractions();
-        
-        // Create zoom controls
         this.createZoomControls();
+
+        this.resizeObserver = new ResizeObserver(() => this.scheduleDraw());
+        this.resizeObserver.observe(canvas);
+        this.observeResolution();
     }
-    
-    loadSVGIcons() {
-        // Convert SVG strings to images for better performance
-        let loadedCount = 0;
-        const totalIcons = Object.keys(SVGIcons).length;
-        
-        for (const [key, svg] of Object.entries(SVGIcons)) {
-            const img = new Image();
-            
-            // Add load event listener
-            img.onload = () => {
-                loadedCount++;
-                if (loadedCount === totalIcons) {
-                    this.iconsLoaded = true;
-                    // Trigger a re-render if we have an active game or preview
-                    if (this.lastRenderedGame) {
-                        this.render(this.lastRenderedGame);
-                    }
-                }
+
+    observeResolution() {
+        // Moving the window to another display can change DPR without changing CSS size.
+        matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener('change', () => {
+            this.observeResolution();
+            this.scheduleDraw();
+        }, { once: true });
+    }
+
+    loadIcons() {
+        for (const [type, source] of Object.entries(TileIcons)) {
+            const image = new Image();
+            image.onload = () => {
+                this.icons[type] = image;
+                this.viewKey = null;
+                this.scheduleDraw();
             };
-            
-            const blob = new Blob([svg], { type: 'image/svg+xml' });
-            img.src = URL.createObjectURL(blob);
-            this.svgIcons[key] = img;
+            image.src = source;
         }
     }
-    
-    clear() {
-        this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    }
-    
-    render(game) {
-        // Store reference to the game for potential re-renders after icons load
-        this.lastRenderedGame = game;
-        
-        // Ensure proper resolution before rendering
-        this.ensureHighResolution();
-        
-        if (!game) {
-            this.clear();
-            this.renderWelcomeScreen();
-            return;
-        }
-        
-        this.clear();
-        
-        // Calculate cell size and offset to center the grid
-        this.calculateDimensions(game);
-        
-        // Draw the grid
-        this.renderGrid(game);
-        
-        // Draw units and territory borders
-        this.renderUnits(game);
-        
-        // Draw grid lines
-        this.renderGridLines(game);
-    }
-    
-    setupInteractions() {
-        // Mouse events for dragging
-        this.canvas.addEventListener('mousedown', (e) => {
-            this.dragging = true;
-            this.lastMousePosition = {
-                x: e.clientX,
-                y: e.clientY
-            };
-            this.canvas.style.cursor = 'grabbing';
-        });
-        
-        document.addEventListener('mouseup', () => {
-            this.dragging = false;
-            this.canvas.style.cursor = 'grab';
-        });
-        
-        document.addEventListener('mousemove', (e) => {
-            if (!this.dragging) return;
-            
-            const deltaX = e.clientX - this.lastMousePosition.x;
-            const deltaY = e.clientY - this.lastMousePosition.y;
-            
-            this.offsetX += deltaX;
-            this.offsetY += deltaY;
-            
-            this.lastMousePosition = {
-                x: e.clientX,
-                y: e.clientY
-            };
-            
-            // Re-render with new offsets
-            if (this.lastRenderedGame) {
-                this.render(this.lastRenderedGame);
-            }
-        });
-        
-        // Touch events for dragging on mobile
-        this.canvas.addEventListener('touchstart', (e) => {
-            if (e.touches.length === 1) {
-                e.preventDefault();
-                this.dragging = true;
-                this.lastMousePosition = {
-                    x: e.touches[0].clientX,
-                    y: e.touches[0].clientY
-                };
-            }
-        });
-        
-        document.addEventListener('touchend', () => {
-            this.dragging = false;
-        });
-        
-        document.addEventListener('touchmove', (e) => {
-            if (!this.dragging || e.touches.length !== 1) return;
-            
-            const deltaX = e.touches[0].clientX - this.lastMousePosition.x;
-            const deltaY = e.touches[0].clientY - this.lastMousePosition.y;
-            
-            this.offsetX += deltaX;
-            this.offsetY += deltaY;
-            
-            this.lastMousePosition = {
-                x: e.touches[0].clientX,
-                y: e.touches[0].clientY
-            };
-            
-            // Re-render with new offsets
-            if (this.lastRenderedGame) {
-                this.render(this.lastRenderedGame);
-            }
-        });
-        
-        // Set initial cursor style
-        this.canvas.style.cursor = 'grab';
-    }
-    
+
     createZoomControls() {
-        // Create zoom container
-        const zoomContainer = document.createElement('div');
-        zoomContainer.className = 'zoom-controls';
-        zoomContainer.style.position = 'absolute';
-        zoomContainer.style.bottom = '20px';
-        zoomContainer.style.right = '20px';
-        zoomContainer.style.zIndex = '100';
-        zoomContainer.style.display = 'flex';
-        zoomContainer.style.flexDirection = 'column';
-        zoomContainer.style.gap = '5px';
-        
-        // Zoom in button
-        const zoomInBtn = document.createElement('button');
-        zoomInBtn.textContent = '+';
-        zoomInBtn.className = 'zoom-button';
-        zoomInBtn.addEventListener('click', () => this.adjustZoom(0.2));
-        
-        // Zoom out button
-        const zoomOutBtn = document.createElement('button');
-        zoomOutBtn.textContent = '−';  // Using a proper minus sign
-        zoomOutBtn.className = 'zoom-button';
-        zoomOutBtn.addEventListener('click', () => this.adjustZoom(-0.2));
-        
-        // Reset zoom button
-        const resetZoomBtn = document.createElement('button');
-        resetZoomBtn.textContent = '⟲';  // Reset symbol
-        resetZoomBtn.className = 'zoom-button';
-        resetZoomBtn.addEventListener('click', () => this.resetZoom());
-        
-        // Add buttons to container
-        zoomContainer.appendChild(zoomInBtn);
-        zoomContainer.appendChild(zoomOutBtn);
-        zoomContainer.appendChild(resetZoomBtn);
-        
-        // Style the buttons
-        const style = document.createElement('style');
-        style.textContent = `
-            .zoom-button {
-                width: 36px;
-                height: 36px;
-                border-radius: 50%;
-                border: none;
-                background-color: ${COLORS.UI.ZOOM_BUTTON_BG};
-                color: white;
-                font-size: 20px;
-                font-weight: bold;
-                cursor: pointer;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                box-shadow: 0 2px 5px rgba(0,0,0,0.3);
-                transition: background-color 0.2s;
-            }
-            .zoom-button:hover {
-                background-color: ${COLORS.UI.ZOOM_BUTTON_HOVER};
-            }
-            .zoom-button:active {
-                transform: translateY(1px);
-            }
-        `;
-        
-        // Add style and container to the document
-        document.head.appendChild(style);
-        document.body.appendChild(zoomContainer);
-    }
-    
-    adjustZoom(delta) {
-        // Change zoom factor with min/max limits
-        this.zoomFactor = Math.max(0.5, Math.min(3, this.zoomFactor + delta));
-        
-        // Re-render with the new zoom
-        if (this.lastRenderedGame) {
-            this.render(this.lastRenderedGame);
+        const controls = document.createElement('div');
+        controls.className = 'zoom-controls';
+        for (const [symbol, label, action] of [
+            ['+', '放大', () => this.zoom(1.25)],
+            ['−', '缩小', () => this.zoom(0.8)],
+            ['⟲', '适应画布', () => this.resetZoom()]
+        ]) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'zoom-button';
+            button.textContent = symbol;
+            button.title = label;
+            button.setAttribute('aria-label', label);
+            button.addEventListener('click', action);
+            controls.append(button);
         }
+        this.canvas.parentElement.append(controls);
     }
-    
+
+    setupInteractions() {
+        const { canvas } = this;
+        const pointers = new Map();
+        canvas.style.touchAction = 'none';
+        canvas.style.cursor = 'grab';
+        canvas.addEventListener('pointerdown', event => {
+            if (!this.game || event.button !== 0 || pointers.size >= 2) return;
+            canvas.setPointerCapture(event.pointerId);
+            pointers.set(event.pointerId, event);
+            canvas.style.cursor = 'grabbing';
+        });
+        const release = event => {
+            pointers.delete(event.pointerId);
+            if (!pointers.size) canvas.style.cursor = 'grab';
+        };
+        canvas.addEventListener('pointerup', release);
+        canvas.addEventListener('pointercancel', release);
+        canvas.addEventListener('lostpointercapture', release);
+        canvas.addEventListener('pointermove', event => {
+            const previous = pointers.get(event.pointerId);
+            if (!previous || !this.game) return;
+
+            pointers.set(event.pointerId, event);
+            let dx = event.clientX - previous.clientX;
+            let dy = event.clientY - previous.clientY;
+            if (pointers.size === 2) {
+                const [a, b] = pointers.values();
+                const other = event === a ? b : a;
+                const distance = p => Math.hypot(p.clientX - other.clientX, p.clientY - other.clientY);
+                const bounds = canvas.getBoundingClientRect();
+                // Zoom around the old midpoint, then pan to the new midpoint.
+                this.zoom(distance(event) / Math.max(1, distance(previous)),
+                    (previous.clientX + other.clientX) / 2 - bounds.left,
+                    (previous.clientY + other.clientY) / 2 - bounds.top);
+                dx /= 2;
+                dy /= 2;
+            }
+            this.centerX -= dx / this.cellSize;
+            this.centerY -= dy / this.cellSize;
+            this.scheduleDraw();
+        });
+        canvas.addEventListener('wheel', event => {
+            if (!this.game || event.metaKey || event.ctrlKey) return;
+            event.preventDefault();
+            const delta = event.deltaY * (event.deltaMode === 0 ? 1 : 16);
+            this.zoom(Math.exp(-clamp(delta, -150, 150) / 500), event.offsetX, event.offsetY);
+        }, { passive: false });
+    }
+
+    zoom(factor, x = this.originX, y = this.originY) {
+        if (!this.game || !this.cellSize) return;
+        const next = clamp(this.zoomFactor * factor, MIN_ZOOM, MAX_ZOOM);
+        const size = this.cellSize * next / this.zoomFactor;
+        // Keep the cell beneath the cursor stationary.
+        this.centerX += (x - this.originX) * (1 / this.cellSize - 1 / size);
+        this.centerY += (y - this.originY) * (1 / this.cellSize - 1 / size);
+        this.zoomFactor = next;
+        this.cellSize = size;
+        this.scheduleDraw();
+    }
+
     resetZoom() {
         this.zoomFactor = 1;
-        this.offsetInitialized = false;
-        
-        // Recalculate dimensions and let render center the map again.
-        if (this.lastRenderedGame) {
-            this.render(this.lastRenderedGame);
-        }
+        this.layoutKey = null;
+        this.centerX = this.game ? this.game.width / 2 : 0;
+        this.centerY = this.game ? this.game.height / 2 : 0;
+        this.scheduleDraw();
     }
-    
-    // Add this new method to handle high resolution displays
-    ensureHighResolution() {
-        // Get current canvas display size
-        const displayWidth = this.canvas.clientWidth;
-        const displayHeight = this.canvas.clientHeight;
-        
-        // Check if canvas display size matches actual size
-        if (this.canvas.width !== displayWidth * this.pixelRatio || 
-            this.canvas.height !== displayHeight * this.pixelRatio) {
-            
-            // Set the canvas to the correct size in pixels
-            this.canvas.width = displayWidth * this.pixelRatio;
-            this.canvas.height = displayHeight * this.pixelRatio;
-            
-            // Scale the context for sharp rendering
-            this.ctx.scale(this.pixelRatio, this.pixelRatio);
-        }
+
+    scheduleDraw() {
+        if (this.frame) return;
+        this.frame = requestAnimationFrame(() => {
+            this.frame = null;
+            this.draw();
+        });
     }
-    
-    calculateDimensions(game) {
-        // Get the display dimensions (accounting for pixel ratio)
-        const displayWidth = this.canvas.width / this.pixelRatio;
-        const displayHeight = this.canvas.height / this.pixelRatio;
-        
-        // Calculate ideal cell size to fit the grid on screen with some padding
-        const maxCellWidth = (displayWidth * 0.8) / game.width;
-        const maxCellHeight = (displayHeight * 0.8) / game.height;
-        this.baseZoom = Math.floor(Math.min(maxCellWidth, maxCellHeight));
-        
-        // Apply zoom factor to cell size
-        this.cellSize = this.baseZoom * this.zoomFactor;
-        
-        // Calculate offsets to center the grid only on first render or reset
-        if (!this.offsetInitialized) {
-            // Center the grid on the screen
-            this.offsetX = Math.floor((displayWidth - (game.width * this.cellSize)) / 2);
-            this.offsetY = Math.floor((displayHeight - (game.height * this.cellSize)) / 2);
-            this.offsetInitialized = true;
-        }
+
+    render(game) {
+        const resized = game?.width !== this.game?.width || game?.height !== this.game?.height;
+        this.game = game;
+        if (resized) this.resetZoom();
+        this.draw();
     }
-    
-    renderGrid(game) {
-        for (let y = 0; y < game.height; y++) {
-            for (let x = 0; x < game.width; x++) {
-                const cell = game.grid[y][x];
-                const screenX = this.offsetX + x * this.cellSize;
-                const screenY = this.offsetY + y * this.cellSize;
-                
-                // Draw cell background with updated color scheme
-                this.ctx.fillStyle = this.getCellColor(cell);
-                this.ctx.fillRect(screenX, screenY, this.cellSize, this.cellSize);
-                
-                // Draw cell border with increased width
-                this.ctx.strokeStyle = COLORS.UI.CELL_BORDER;
-                this.ctx.lineWidth = 2; // Increased from 1 to 2
-                this.ctx.strokeRect(screenX, screenY, this.cellSize, this.cellSize);
+
+    fitBoard(width, height) {
+        // Keep the original full-screen canvas. At the initial zoom, fit the
+        // board beside the leaderboard or below it, whichever gives larger tiles.
+        const info = document.getElementById('gameInfoPanel').getBoundingClientRect();
+        const bar = document.querySelector('.game-controls').offsetHeight;
+        const counter = document.querySelector('.turn-counter-panel').offsetHeight;
+        const bottom = height - bar - 38;
+        const top = info.bottom + counter + 18;
+        const right = info.left - 10;
+        const side = Math.min((right - 10) / this.game.width, (bottom - 10) / this.game.height);
+        const zoom = document.querySelector('.zoom-controls').getBoundingClientRect();
+        const belowRight = zoom.left - 6;
+        const below = Math.min((belowRight - 8) / this.game.width, (bottom - top) / this.game.height);
+        this.fit = Math.max(1, side, below);
+        this.originX = Math.min(width / 2, (side >= below ? right : belowRight) - this.fit * this.game.width / 2);
+        this.originY = (bottom + (side >= below ? 10 : top)) / 2;
+    }
+
+    draw() {
+        const { game, canvas, ctx } = this;
+        const width = canvas.clientWidth;
+        const height = canvas.clientHeight;
+        if (!width || !height) return;
+
+        const ratio = window.devicePixelRatio || 1;
+        const w = Math.round(width * ratio);
+        const h = Math.round(height * ratio);
+        if (canvas.width !== w) canvas.width = w;
+        if (canvas.height !== h) canvas.height = h;
+        if (!game) {
+            ctx.clearRect(0, 0, w, h);
+            this.viewKey = null;
+            return;
+        }
+
+        // Camera coordinates are in cells. Resizing preserves the focus and relative zoom.
+        this.centerX = clamp(this.centerX, 0, game.width);
+        this.centerY = clamp(this.centerY, 0, game.height);
+        const layout = width + 'x' + height;
+        if (this.layoutKey !== layout) {
+            this.fitBoard(width, height);
+            this.layoutKey = layout;
+        }
+        this.cellSize = this.fit * this.zoomFactor;
+        const size = this.cellSize * ratio;
+        const left = this.originX * ratio - this.centerX * size;
+        const top = this.originY * ratio - this.centerY * size;
+        const gap = Math.max(1, Math.round(Math.min(2 * ratio, size / 15)));
+        const key = [w, h, game.width, game.height, size, left, top, gap].join(',');
+        if (key !== this.viewKey) {
+            this.viewKey = key;
+            this.tiles = new Array(game.width * game.height);
+            ctx.clearRect(0, 0, w, h);
+            ctx.fillStyle = '#222';
+            const x = Math.round(left) - gap;
+            const y = Math.round(top) - gap;
+            ctx.fillRect(x, y, Math.round(left + game.width * size) - x, Math.round(top + game.height * size) - y);
+            ctx.imageSmoothingQuality = 'high';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.lineJoin = 'round';
+            ctx.font = `${Math.min(size * 0.68, Math.max(10 * ratio, size / 2.2))}px Arial`;
+        }
+
+        // Round shared tile edges in device pixels. Empty gutters form the grid.
+        const firstX = Math.max(0, Math.floor(-left / size));
+        const firstY = Math.max(0, Math.floor(-top / size));
+        const lastX = Math.min(game.width, Math.ceil((w - left) / size));
+        const lastY = Math.min(game.height, Math.ceil((h - top) / size));
+        for (let y = firstY; y < lastY; y++) {
+            const py = Math.round(top + y * size);
+            const tileH = Math.round(top + (y + 1) * size) - py - gap;
+            for (let x = firstX; x < lastX; x++) {
+                const { owner, type, units } = game.grid[y][x];
+                const color = game.players[owner]?.color ?? TERRAIN[type] ?? TERRAIN.empty;
+                const index = y * game.width + x;
+                const previous = this.tiles[index];
+                if (previous?.color === color && previous.type === type && previous.units === units) continue;
+                this.tiles[index] = { color, type, units };
+                const px = Math.round(left + x * size);
+                const tileW = Math.round(left + (x + 1) * size) - px - gap;
+                this.drawCell(color, type, units, px, py, tileW, tileH);
             }
         }
     }
-    
-    renderUnits(game) {
-        // Render terrain SVG icons first
-        for (let y = 0; y < game.height; y++) {
-            for (let x = 0; x < game.width; x++) {
-                const cell = game.grid[y][x];
-                const screenX = this.offsetX + x * this.cellSize + this.cellSize / 2;
-                const screenY = this.offsetY + y * this.cellSize + this.cellSize / 2;
-                
-                // Draw SVG icons for all terrain types, including in preview mode
-                if (cell.type === "mountain" || cell.type === "city" || cell.type === "general") {
-                    // Use owner for color if available, or a default if in preview mode
-                    const color = cell.owner >= 0 ? this.getPlayerColor(cell.owner) : COLORS.UI.TEXT;
-                    this.drawCellIcon(cell.type, screenX, screenY, color);
-                }
-            }
-        }
-        
-        // Then render numbers on top with thinner font
-        const fontSize = Math.max(10, this.cellSize / 2.2); // Slightly smaller font
-        this.ctx.font = `${fontSize}px Arial`; // Removed "bold" to make font thinner
-        this.ctx.textAlign = "center";
-        this.ctx.textBaseline = "middle";
-        
-        for (let y = 0; y < game.height; y++) {
-            for (let x = 0; x < game.width; x++) {
-                const cell = game.grid[y][x];
-                
-                if (cell.type === "mountain") continue; // Skip rendering units for mountains
-                
-                const screenX = this.offsetX + x * this.cellSize + this.cellSize / 2;
-                const screenY = this.offsetY + y * this.cellSize + this.cellSize / 2;
-                
-                // Draw unit count if > 0
-                if (cell.units > 0) {
-                    // Use a small shadow to make text more readable over SVGs
-                    this.ctx.fillStyle = COLORS.UI.TEXT;
-                    this.ctx.shadowColor = COLORS.UI.TEXT_SHADOW;
-                    this.ctx.shadowBlur = 2;
-                    this.ctx.fillText(cell.units.toString(), screenX, screenY);
-                    this.ctx.shadowBlur = 0;
-                }
-            }
-        }
-    }
-    
-    drawCellIcon(type, x, y, color) {
-        // Increase icon size from 0.7 to 0.9 of cell size
-        const iconSize = this.cellSize * 0.9;
-        const icon = this.svgIcons[type];
-        
-        // Check if the icon exists and is loaded
-        if (icon && (icon.complete || this.iconsLoaded)) {
-            // Make icons fully opaque for better visibility
-            this.ctx.globalAlpha = 1.0;
-            this.ctx.drawImage(
-                icon,
-                x - iconSize/2,
-                y - iconSize/2,
-                iconSize,
-                iconSize
-            );
-            this.ctx.globalAlpha = 1;
-        } else if (icon && !icon.complete) {
-            // If icon is not loaded, draw a placeholder instead
-            this.ctx.fillStyle = color;
-            this.ctx.globalAlpha = 0.5;
-            
-            // Simple placeholders based on terrain type
-            if (type === "mountain") {
-                this.ctx.beginPath();
-                this.ctx.moveTo(x, y - iconSize/3);
-                this.ctx.lineTo(x - iconSize/3, y + iconSize/3);
-                this.ctx.lineTo(x + iconSize/3, y + iconSize/3);
-                this.ctx.closePath();
-                this.ctx.fill();
-            } else if (type === "city") {
-                this.ctx.fillRect(x - iconSize/4, y - iconSize/4, iconSize/2, iconSize/2);
-            } else if (type === "general") {
-                this.ctx.beginPath();
-                this.ctx.arc(x, y, iconSize/4, 0, Math.PI * 2);
-                this.ctx.fill();
-            }
-            
-            this.ctx.globalAlpha = 1;
-        }
-    }
-    
-    renderGridLines(game) {
-        this.ctx.strokeStyle = COLORS.UI.GRID_LINES;
-        this.ctx.lineWidth = 1;
-        
-        // Draw horizontal lines
-        for (let y = 0; y <= game.height; y++) {
-            const screenY = this.offsetY + y * this.cellSize;
-            this.ctx.beginPath();
-            this.ctx.moveTo(this.offsetX, screenY);
-            this.ctx.lineTo(this.offsetX + game.width * this.cellSize, screenY);
-            this.ctx.stroke();
-        }
-        
-        // Draw vertical lines
-        for (let x = 0; x <= game.width; x++) {
-            const screenX = this.offsetX + x * this.cellSize;
-            this.ctx.beginPath();
-            this.ctx.moveTo(screenX, this.offsetY);
-            this.ctx.lineTo(screenX, this.offsetY + game.height * this.cellSize);
-            this.ctx.stroke();
-        }
-    }
-    
-    getCellColor(cell) {
-        // Player territories
-        if (cell.owner >= 0) {
-            return this.getPlayerColor(cell.owner);
-        }
-        
-        // Neutral or empty territories
-        if (cell.owner === -2) { // OWNER_NEUTRAL
-            return COLORS.TERRAIN.NEUTRAL;
-        }
-        
-        // Terrain types
-        switch(cell.type) {
-            case "city":
-                return COLORS.TERRAIN.CITY;
-            case "mountain":
-                return COLORS.TERRAIN.MOUNTAIN;
-            default: // empty
-                return COLORS.TERRAIN.EMPTY;
-        }
-    }
-    
-    getPlayerColor(playerId) {
-        // Use the player colors array with wrapping
-        return COLORS.PLAYERS[playerId % COLORS.PLAYERS.length];
-    }
-    
-    hexToRgba(hex, alpha) {
-        const r = parseInt(hex.slice(1, 3), 16);
-        const g = parseInt(hex.slice(3, 5), 16);
-        const b = parseInt(hex.slice(5, 7), 16);
-        return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-    }
-    
-    renderWelcomeScreen() {
-        this.ctx.fillStyle = COLORS.UI.BACKGROUND;
-        this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-        
-        this.ctx.fillStyle = COLORS.UI.TEXT;
-        this.ctx.font = "30px Arial";
-        this.ctx.textAlign = "center";
-        this.ctx.textBaseline = "middle";
-        this.ctx.fillText("Generals.io Simulator", this.canvas.width / 2, this.canvas.height / 2 - 40);
-        
-        this.ctx.font = "20px Arial";
-        this.ctx.fillText("Configure settings and press Start to begin", this.canvas.width / 2, this.canvas.height / 2 + 20);
-    }
-    
-    renderGameOver(game) {
-        // Find the winner
-        const winner = game.players.find(p => p.isAlive);
-        
-        // Full-canvas semi-transparent overlay
-        this.ctx.fillStyle = COLORS.UI.GAME_OVER_OVERLAY;
-        this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-        
-        // Calculate center position (use canvas dimensions not grid)
-        const centerX = this.canvas.width / 2;
-        const centerY = this.canvas.height / 2;
-        
-        // Game over text
-        this.ctx.fillStyle = COLORS.UI.TEXT;
-        this.ctx.font = "40px Arial";
-        this.ctx.textAlign = "center";
-        this.ctx.textBaseline = "middle";
-        this.ctx.fillText("Game Over", centerX, centerY - 50);
-        
-        if (winner) {
-            this.ctx.fillStyle = this.getPlayerColor(winner.id);
-            this.ctx.font = "30px Arial";
-            this.ctx.fillText(`Player ${winner.id + 1} (${winner.aiName}) Wins!`, centerX, centerY + 20);
-        } else {
-            this.ctx.font = "30px Arial";
-            this.ctx.fillText("Draw!", centerX, centerY + 20);
+
+    drawCell(color, type, units, x, y, w, h) {
+        const { ctx } = this;
+        ctx.fillStyle = color;
+        ctx.fillRect(x, y, w, h);
+        const icon = this.icons[type];
+        if (icon) ctx.drawImage(icon, x, y, w, h);
+        if (units > 0) {
+            const cx = x + w / 2;
+            const cy = y + h * 0.53;
+            ctx.lineWidth = Math.max(1, h * 0.075);
+            ctx.strokeStyle = 'rgba(0, 0, 0, .66)';
+            ctx.strokeText(units, cx, cy, w * 0.9);
+            ctx.fillStyle = '#fff';
+            ctx.fillText(units, cx, cy, w * 0.9);
         }
     }
 }

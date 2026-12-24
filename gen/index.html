@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Generals.io Simulator</title>
+    <link rel="icon" href="../asset/image/favicon.ico">
     <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -32,8 +33,8 @@
     <!-- Bottom control panel -->
     <div class="bottom-controls">
         <div class="control-section game-controls">
-            <button id="startBtn">开始</button>
-            <button id="pauseBtn">暂停</button>
+            <button id="startBtn" disabled>开始</button>
+            <button id="pauseBtn" disabled>暂停</button>
             <button id="resetBtn">重置</button>
             
             <div class="speed-controls">
@@ -49,22 +50,25 @@
             <button id="editMapBtn" class="map-settings-btn">地图设置</button>
         </div>
         
-        <div class="control-section map-controls" id="mapSettingsPanel">
+        <div class="control-section map-controls hidden" inert id="mapSettingsPanel">
             <div class="control-row">
                 <label>AI数量:
                     <select id="aiCount">
                         <option value="2">2</option>
                         <option value="3">3</option>
                         <option value="4" selected>4</option>
+                        <option value="5">5</option>
                         <option value="6">6</option>
+                        <option value="7">7</option>
                         <option value="8">8</option>
                     </select>
                 </label>
                 
                 <label>地图大小:
                     <select id="mapSize">
-                        <option value="small">小 (15x15)</option>
-                        <option value="medium" selected>中 (25x25)</option>
+                        <option value="arena" selected>Arena 随机</option>
+                        <option value="small">小 (15x15，2–5 人)</option>
+                        <option value="medium">中 (25x25)</option>
                         <option value="large">大 (35x35)</option>
                     </select>
                 </label>
@@ -72,15 +76,19 @@
             
             <div class="control-row">
                 <label>山脉密度:
-                    <input type="range" id="mountainDensity" min="0" max="40" value="20">
-                    <span id="mountainDensityValue">20%</span>
+                    <input type="range" id="mountainDensity" min="0" max="100" value="50">
+                    <span id="mountainDensityValue">50%</span>
                 </label>
                 
                 <label>城市密度:
-                    <input type="range" id="cityDensity" min="0" max="20" value="10">
-                    <span id="cityDensityValue">10%</span>
+                    <input type="range" id="cityDensity" min="0" max="100" value="50">
+                    <span id="cityDensityValue">50%</span>
                 </label>
             </div>
+            <details id="strategySettings">
+                <summary>AI 策略</summary>
+                <div id="strategyFields" class="control-row"></div>
+            </details>
         </div>
     </div>
     

@@ -93,7 +93,7 @@ function initSVGIcons() {
     
     const bestTitle = document.getElementById('best-title');
     if (bestTitle) {
-        bestTitle.innerHTML = createSVGIcon('trophy', 'panel-icon') + ' ' + bestTitle.textContent;
+        bestTitle.insertAdjacentHTML('afterbegin', createSVGIcon('trophy', 'panel-icon') + ' ');
     }
     
     const paramsTitle = document.getElementById('params-title');
@@ -129,41 +129,16 @@ function applyModeConfig(mode) {
         if (label && cfg.params[i]) label.textContent = cfg.params[i];
     });
 
-    // 恢复该模式上次的滑动条值（若无记录则使用默认值）
+    // range 会在赋值时立即截断数值，先切换范围再恢复各模式的设置。
     const saved = sliderStateByMode[mode] || {};
-    Object.keys(SLIDER_INPUT_FIELDS).forEach((key) => {
+    Object.entries(cfg.sliderRanges).forEach(([key, range]) => {
         const slider = dom[SLIDER_INPUT_FIELDS[key]];
         if (!slider) return;
-        const range = cfg.sliderRanges ? cfg.sliderRanges[key] : null;
-        const savedValue = saved[key];
-        if (Number.isFinite(savedValue)) {
-            slider.value = savedValue;
-        } else if (range && range.defaultValue !== undefined) {
-            slider.value = range.defaultValue;
-        }
+        slider.min = range.min;
+        slider.max = range.max;
+        slider.step = range.step;
+        slider.value = saved[key] ?? range.defaultValue;
     });
-
-    // 根据模式调整滑动条可选范围，避免 UI 显示与实际生效上限不一致
-    if (cfg.sliderRanges) {
-        Object.entries(cfg.sliderRanges).forEach(([key, range]) => {
-            const slider = dom[SLIDER_INPUT_FIELDS[key]];
-            if (!slider) return;
-            if (range.min !== undefined) slider.min = range.min;
-            if (range.max !== undefined) slider.max = range.max;
-            if (range.step !== undefined) slider.step = range.step;
-
-            // 如果当前值越界则回落到范围内的默认值/边界值
-            const current = parseFloat(slider.value);
-            let clamped = current;
-            if (!Number.isFinite(current)) clamped = range.defaultValue ?? range.min ?? 0;
-            if (range.min !== undefined) clamped = Math.max(range.min, clamped);
-            if (range.max !== undefined) clamped = Math.min(range.max, clamped);
-            if (current !== clamped) slider.value = clamped;
-        });
-    }
-
-    // 切换模式后立即刷新滑动条展示（并可选择同步到 trainer）
-    refreshParameterDisplay(true);
 }
 
 // 统一处理滑动条值的显示与应用
@@ -282,7 +257,7 @@ function setupControls() {
                 break;
             case 'p':
             case 'P':
-                togglePause();
+                if (!e.repeat) togglePause();
                 break;
             case 'Escape':
                 resetGame();
@@ -315,11 +290,13 @@ function toggleAIMode() {
 
     persistSliderValues(game.aiMode);
     const newMode = game.aiMode === 'GA' ? 'RL' : 'GA';
-    game.setAIMode(newMode);
-
     applyModeConfig(newMode);
-
-    if (game.isRunning && game.gameMode === 'AI') resetGame();
+    if (game.isRunning) {
+        resetGame(newMode);
+    } else {
+        game.setAIMode(newMode);
+        refreshParameterDisplay(true);
+    }
 }
 
 // 切换暂停状态
@@ -329,8 +306,8 @@ function togglePause() {
 }
 
 // 重置游戏
-function resetGame() {
-    game.reset();
+function resetGame(mode = game.aiMode) {
+    game.reset(mode);
     currentSpeedMultiplier = 1;
     
     dom.startBtn.disabled = false;
@@ -339,6 +316,12 @@ function resetGame() {
     dom.manualBtn.disabled = false;
     dom.modeToggle.disabled = false;
     dom.speedBtn.textContent = '速度: 1x';
+    const preview = dom.bestIndividualCanvas;
+    if (preview) {
+        const ctx = preview.getContext('2d');
+        ctx.resetTransform();
+        ctx.clearRect(0, 0, preview.width, preview.height);
+    }
 
     // 新 trainer 会在 reset 内重建，确保参数沿用当前滑动条设定
     refreshParameterDisplay(true);
@@ -369,12 +352,14 @@ function updateStatsDisplay() {
     const stats = game.getStats();
     const trainerStats = game.trainer ? game.trainer.getStats() : null;
     syncSpeedDisplay();
-    if (!trainerStats) return;
-
     // 通用统计
     dom.generation.textContent = stats.iteration || 0;
-    dom.alive.textContent = game.dinos.filter(d => !d.isDead).length;
+    dom.alive.textContent = stats.aliveCount;
     dom.highScore.textContent = Math.floor(stats.highScore || 0);
+    if (!trainerStats) {
+        dom.avgScore.textContent = Math.floor(stats.averageScore);
+        return;
+    }
 
     if (game.aiMode === 'GA') {
         renderGAStats(stats, trainerStats);
@@ -397,7 +382,7 @@ function renderGAStats(stats, trainerStats) {
     dom.avgScore.textContent = Math.floor(Number.isFinite(stats.averageScore) ? stats.averageScore : 0);
     if (game.gameMode === 'AI' && dom.generationProgress) {
         const population = Math.max(1, trainerStats.populationSize || 1);
-        const completed = Math.max(0, population - stats.aliveCount);
+        const completed = game.isRunning ? Math.max(0, population - stats.aliveCount) : 0;
         dom.generationProgress.style.width = (completed / population * 100) + '%';
     }
     dom.populationSize.textContent = trainerStats.populationSize;
@@ -470,8 +455,8 @@ function drawIndividualPreview(dino) {
 
     // 绘制神经网络
     if (dino.brain) {
-        const extracted = dino.getNetworkInputs(game.gameSpeed, game.obstacleManager.getObstacles());
-        const activations = dino.brain.getDetailedActivations(extracted.inputs);
+        const inputs = game.trainer.getInputs(dino, game.gameSpeed, game.obstacleManager.getObstacles());
+        const activations = dino.brain.getDetailedActivations(inputs);
         drawDinoStyleNetwork(ctx, dino.brain, dinoWidth + 6, 0, networkWidth - 12, displayHeight, activations);
     }
 }

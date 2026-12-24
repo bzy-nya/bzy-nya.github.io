@@ -1,3 +1,12 @@
+// 站立和蹲下的轮廓同时用于渲染和飞鸟碰撞。眼睛和腿都在轮廓内。
+const DINO_STANDING = [
+    [22, 0, 22, 22], [44, 10, 2, 4], [6, 22, 30, 25], [0, 25, 8, 8]
+];
+const DINO_CROUCHING = [
+    [25, 5, 22, 15], [47, 12, 2, 3], [6, 15, 35, 10], [5, 17, 6, 4], [35, 17, 6, 4]
+];
+const DINO_MAX_WIDTH = Math.max(...[...DINO_STANDING, ...DINO_CROUCHING].map(([x, , w]) => x + w));
+
 class Dino {
     constructor(x, groundY, brain = null, yOffset = 0) {
         this.x = x;
@@ -31,6 +40,7 @@ class Dino {
         this.fitness = 0;
         this.obstaclesPassed = 0; // 成功跳过的障碍物数量
         this.invalidJumps = 0; // 无效跳跃数量（没有障碍物时跳跃）
+        this.holdFrames = 0;
         this.crouchAvoids = 0; // 成功蹲下躲避（主要针对飞行障碍）
         this.invalidCrouches = 0; // 无效下蹲数量（附近没有需要下蹲的飞行障碍）
         
@@ -65,10 +75,6 @@ class Dino {
         this.aliveTime += 1/60; // 假设60FPS
         this.score += gameSpeed * 0.1;
         
-        // AI 决策由 game.js 调度：
-        // - GA: GeneticAlgorithmController
-        // - RL: ReinforcementLearning/RLDinoController
-        
         // 检测跳过的障碍物
         this.checkPassedObstacles(obstacles);
         
@@ -81,6 +87,13 @@ class Dino {
         }
     }
     
+    // 障碍物进入身前后距离保持为零，直到尾缘完全通过。
+    obstacleDistance(obstacle) {
+        const right = obstacle.collisionRight ?? obstacle.x + obstacle.width;
+        if (right <= this.x) return Infinity;
+        return Math.max(0, (obstacle.collisionLeft ?? obstacle.x) - (this.x + this.width));
+    }
+
     // 统一的“状态特征提取”：GA 和 RL 共用
     getNetworkInputs(gameSpeed, obstacles) {
         // 获取最近的障碍物
@@ -88,64 +101,38 @@ class Dino {
         let minDistance = Infinity;
 
         for (let obstacle of obstacles) {
-            const frontDistance = obstacle.x - (this.x + this.width);
-            if (frontDistance > 0 && frontDistance < minDistance) {
+            const frontDistance = this.obstacleDistance(obstacle);
+            if (frontDistance < minDistance) {
                 minDistance = frontDistance;
                 nearestObstacle = obstacle;
             }
         }
 
-        const inputs = [];
-
-        // 输入1: 恐龙当前高度（相对于标准地面，归一化）
-        const maxJumpHeight = 120;
-        const heightAboveGround = Math.max(0, this.standardGroundY - (this.y + this.height));
-        inputs.push(Math.max(0, Math.min(1, heightAboveGround / maxJumpHeight)));
-
-        // 输入2: 垂直速度
-        inputs.push(Math.max(0, Math.min(1, (this.velocityY + 15) / 30)));
-
-        // 输入3: 到最近障碍物的水平距离
-        inputs.push(nearestObstacle ? Math.max(0, Math.min(1, minDistance / 600)) : 1);
-
-        // 输入4: 最近障碍物高度
-        inputs.push(nearestObstacle ? Math.max(0, Math.min(1, nearestObstacle.height / 80)) : 0);
-
-        // 输入5: 最近障碍物宽度
-        inputs.push(nearestObstacle ? Math.max(0, Math.min(1, nearestObstacle.width / 100)) : 0);
-
-        // 输入6: 最近障碍物下边缘高度
-        if (nearestObstacle && nearestObstacle.isFlying) {
-            const obstacleBottom = nearestObstacle.y + nearestObstacle.height;
-            const bottomHeightAboveGround = Math.max(0, this.standardGroundY - obstacleBottom);
-            inputs.push(Math.max(0, Math.min(1, bottomHeightAboveGround / 80)));
-        } else {
-            inputs.push(nearestObstacle ? Math.max(0, Math.min(1, nearestObstacle.height / 50)) : 0);
-        }
-
-        // 输入7: 游戏速度
-        inputs.push(Math.max(0, Math.min(1, (gameSpeed - 6) / 7)));
-
-        if (inputs.length !== 7) {
-            console.error(`错误：神经网络期望7个输入，但收到${inputs.length}个:`, inputs);
-        }
+        // 实际离地间隙随振翅变化。输入只描述几何与运动，不指定动作。
+        const inputs = [
+            (this.standardGroundY - this.y - this.height) / 120,
+            (this.velocityY + 15) / 30,
+            minDistance / 600,
+            minDistance / (30 * gameSpeed), // 以 30 帧为尺度的预计接触时间
+            (nearestObstacle?.width ?? 0) / 100,
+            this.obstacleClearance(nearestObstacle) / 80,
+            (gameSpeed - 6) / 7
+        ].map(v => Math.max(0, Math.min(1, v)));
 
         return { inputs, nearestObstacle, minDistance };
     }
 
-    isCrouchRelevantFlyingObstacle(obstacle) {
-        if (!obstacle || !obstacle.isFlying) return false;
-
-        // Prefer explicit obstacle types when available.
-        if (obstacle.type === 'bird_medium' || obstacle.type === 'bird') return true;
-        if (obstacle.type === 'bird_high' || obstacle.type === 'bird_low') return false;
-
-        // Fallback: infer by bottom height above ground (standing would collide, crouch would pass).
-        const obstacleBottom = obstacle.y + obstacle.height;
-        const bottomHeightAboveGround = Math.max(0, this.standardGroundY - obstacleBottom);
-        return bottomHeightAboveGround >= 22 && bottomHeightAboveGround <= 40;
+    obstacleClearance(obstacle) {
+        if (!obstacle) return 0;
+        const bottom = obstacle.y + (obstacle.birdFrame?.bottom ?? obstacle.height);
+        return Math.max(0, this.standardGroundY - bottom);
     }
-    
+
+    isCrouchRelevantFlyingObstacle(obstacle) {
+        const clearance = this.obstacleClearance(obstacle);
+        return clearance >= this.crouchHeight && clearance < this.normalHeight;
+    }
+
     // 执行AI决策的动作
     executeAction(action, obstacles) {
         // Return a structured result so trainers (especially RL) can shape rewards.
@@ -161,13 +148,11 @@ class Dino {
                 return { didJump: false, wasInvalid: false };
             case 'crouch':
                 if (!this.isJumping) { // 只有在地面时才能蹲下
-                    // 判定“无效下蹲”：前方一段距离内没有“确实需要蹲”的飞行障碍
-                    const hasNearbyCrouchRelevantBird = (obstacles || []).some(obstacle => {
-                        if (!this.isCrouchRelevantFlyingObstacle(obstacle)) return false;
-                        const distance = obstacle.x - (this.x + this.width);
-                        if (!(distance > -50 && distance < 400)) return false;
-                        return true;
-                    });
+                    // 一次持续的按键只计一次，避免每帧重复处罚。
+                    if (this.isCrouching) return { didCrouch: false, wasInvalidCrouch: false };
+                    const hasNearbyCrouchRelevantBird = (obstacles || []).some(obstacle =>
+                        this.isCrouchRelevantFlyingObstacle(obstacle) && this.obstacleDistance(obstacle) < 400
+                    );
                     this.crouch();
                     if (!hasNearbyCrouchRelevantBird) {
                         this.invalidCrouches++;
@@ -187,20 +172,19 @@ class Dino {
     
     // 检测跳过的障碍物
     checkPassedObstacles(obstacles) {
-        for (let obstacle of obstacles) {
-            // 如果障碍物已经完全被恐龙超越，且之前没有计数过
-            if (obstacle.x + obstacle.width < this.x) {
-                // 以 uid 标记“这只恐龙是否已经对这个障碍计数过”
+        for (const obstacle of obstacles) {
+            const distance = this.obstacleDistance(obstacle);
+            if (distance === Infinity) {
                 if (!obstacle.passedByDinos) obstacle.passedByDinos = new Set();
-                if (!obstacle.passedByDinos.has(this.uid)) {
-                    obstacle.passedByDinos.add(this.uid);
-                    this.obstaclesPassed++;
-
-                    // 额外统计：只在“确实需要蹲下”的飞行障碍上计为有效躲避。
-                    if (this.isCrouching && this.isCrouchRelevantFlyingObstacle(obstacle)) {
-                        this.crouchAvoids++;
-                    }
-                }
+                if (obstacle.passedByDinos.has(this.uid)) continue;
+                obstacle.passedByDinos.add(this.uid);
+                this.obstaclesPassed++;
+                if (obstacle.duckedByDinos?.has(this.uid)) this.crouchAvoids++;
+            } else if (distance === 0 && this.isCrouching && obstacle.isFlying
+                && !obstacle.duckedByDinos?.has(this.uid) && this.checkCollision(obstacle, true)) {
+                // 记录站立会撞到的那一帧。尾缘通过时已起身，也算成功躲避。
+                if (!obstacle.duckedByDinos) obstacle.duckedByDinos = new Set();
+                obstacle.duckedByDinos.add(this.uid);
             }
         }
     }
@@ -234,14 +218,9 @@ class Dino {
             this.velocityY = this.jumpPower;
             this.isJumping = true;
             this.jumpCount++;
-            this.runAnimation = false;
             this.stopCrouch(); // 跳跃时停止蹲下
             
-            // 检测是否为无效跳跃（前方400像素内没有障碍物）- 放宽检测范围
-            const hasNearbyObstacle = obstacles.some(obstacle => {
-                const distance = obstacle.x - (this.x + this.width);
-                return distance > -50 && distance < 400; // 允许障碍物稍微在身后，扩大前方检测范围
-            });
+            const hasNearbyObstacle = obstacles.some(obstacle => this.obstacleDistance(obstacle) < 400);
             
             if (!hasNearbyObstacle) {
                 this.invalidJumps++;
@@ -285,16 +264,33 @@ class Dino {
     }
     
     // 碰撞检测
-    checkCollision(obstacle) {
+    checkCollision(obstacle, assumeStanding = false) {
+        const crouching = this.isCrouching && !assumeStanding;
+        const height = assumeStanding ? this.normalHeight : this.height;
+        const y = assumeStanding ? this.groundY - height : this.y;
+
+        if (obstacle.birdFrame) {
+            const dx = obstacle.x - this.x;
+            const dy = obstacle.y - y;
+            if (obstacle.collisionRight <= this.x || obstacle.collisionLeft >= this.x + DINO_MAX_WIDTH) return false;
+            for (const [x, top, w, h] of crouching ? DINO_CROUCHING : DINO_STANDING) {
+                for (const [bx, by, bw, bh] of obstacle.birdFrame.rects) {
+                    if (dx + bx < x + w && dx + bx + bw > x &&
+                        dy + by < top + h && dy + by + bh > top) return true;
+                }
+            }
+            return false;
+        }
+
         const dinoLeft = this.x + this.collisionOffsetX;
         const dinoRight = this.x + this.width - this.collisionOffsetX;
         
         // 蹲下时调整顶部偏移量
-        const topOffset = this.isCrouching ? 3 : this.collisionOffsetY; // 蹲下时减少顶部偏移
-        const bottomOffset = this.isCrouching ? 2 : this.collisionOffsetY; // 蹲下时减少底部偏移
+        const topOffset = crouching ? 3 : this.collisionOffsetY;
+        const bottomOffset = crouching ? 2 : this.collisionOffsetY;
         
-        const dinoTop = this.y + topOffset;
-        const dinoBottom = this.y + this.height - bottomOffset;
+        const dinoTop = y + topOffset;
+        const dinoBottom = y + height - bottomOffset;
         
         const obstacleLeft = obstacle.x;
         const obstacleRight = obstacle.x + obstacle.width;
@@ -328,6 +324,7 @@ class Dino {
         this.fitness = 0;
         this.obstaclesPassed = 0;
         this.invalidJumps = 0;
+        this.holdFrames = 0;
         this.crouchAvoids = 0;
         this.invalidCrouches = 0;
         this.animationFrame = 0;
@@ -359,11 +356,10 @@ class Dino {
         // 恐龙的基本形状（类似Google Dino）
         ctx.fillStyle = this.color;
         
+        for (const [dx, dy, w, h] of this.isCrouching ? DINO_CROUCHING : DINO_STANDING) {
+            ctx.fillRect(x + dx, y + dy, w, h);
+        }
         if (this.isCrouching) {
-            // 蹲下状态 - 更扁平的形状
-            // 头部（向前伸）
-            ctx.fillRect(x + 25, y + 5, 22, 15);
-            
             // 眼睛
             if (!this.isDead) {
                 ctx.fillStyle = 'white';
@@ -372,26 +368,13 @@ class Dino {
                 ctx.fillRect(x + 35, y + 9, 2, 2);
             }
             
-            // 嘴部
             ctx.fillStyle = this.color;
-            ctx.fillRect(x + 47, y + 12, 2, 3);
-            
-            // 身体（压扁）
-            ctx.fillRect(x + 6, y + 15, 35, 10);
             
             // 腿部（贴地）
             ctx.fillRect(x + 10, y + 20, 8, 5);
             ctx.fillRect(x + 25, y + 20, 8, 5);
             
-            // 手臂（向前）
-            ctx.fillRect(x + 5, y + 17, 6, 4);
-            ctx.fillRect(x + 35, y + 17, 6, 4);
-            
         } else {
-            // 正常状态
-            // 头部
-            ctx.fillRect(x + 22, y, 22, 22);
-            
             // 眼睛
             if (!this.isDead) {
                 ctx.fillStyle = 'white';
@@ -400,15 +383,7 @@ class Dino {
                 ctx.fillRect(x + 32, y + 8, 2, 2);
             }
             
-            // 嘴部
             ctx.fillStyle = this.color;
-            ctx.fillRect(x + 44, y + 10, 2, 4);
-            
-            // 身体
-            ctx.fillRect(x + 6, y + 22, 30, 25);
-            
-            // 尾巴
-            ctx.fillRect(x, y + 25, 8, 8);
             
             // 腿部动画
             if (this.runAnimation && !this.isJumping && !this.isDead) {

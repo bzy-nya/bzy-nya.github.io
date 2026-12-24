@@ -1,426 +1,195 @@
-// 基于策略梯度的强化学习算法（REINFORCE）
+// 同步 Actor-Critic。整批使用同一份策略，只有批次结束后才更新网络。
+class RLNetwork extends NeuralNetwork {
+    constructor(outputs) {
+        super(7, 12, outputs);
+        this.neutralizeOutputBias();
+        this.parameters = [this.weightsInputHidden, this.biasHidden, this.weightsHiddenOutput, this.biasOutput];
+        const zeros = () => this.parameters.map(matrix => matrix.map(row => row.map(() => 0)));
+        this.gradient = zeros();
+        this.firstMoment = zeros();
+        this.secondMoment = zeros();
+        this.updates = 0;
+    }
+
+    // 策略网络输出动作概率，价值网络输出无界的标量。
+    getDetailedActivations(inputs) {
+        const hidden = this.weightsInputHidden.map((row, i) => {
+            let z = this.biasHidden[i][0];
+            for (let k = 0; k < row.length; k++) z += row[k] * (2 * inputs[k] - 1);
+            return this.sigmoid(z);
+        });
+        let outputs = this.weightsHiddenOutput.map((row, i) => {
+            let z = this.biasOutput[i][0];
+            for (let k = 0; k < row.length; k++) z += row[k] * (2 * hidden[k] - 1);
+            return z;
+        });
+        if (outputs.length > 1) {
+            const max = Math.max(...outputs);
+            const exp = outputs.map(v => Math.exp(v - max));
+            const sum = exp.reduce((a, b) => a + b, 0);
+            outputs = exp.map(v => v / sum);
+        }
+        return { inputs, hidden, outputs };
+    }
+
+    predict(inputs) {
+        return this.getDetailedActivations(inputs).outputs;
+    }
+
+    accumulate({ inputs, hidden }, deltas) {
+        const [w1, b1, w2, b2] = this.gradient;
+        for (let i = 0; i < deltas.length; i++) {
+            b2[i][0] += deltas[i];
+            for (let j = 0; j < hidden.length; j++) w2[i][j] += deltas[i] * (2 * hidden[j] - 1);
+        }
+        for (let j = 0; j < hidden.length; j++) {
+            let delta = 0;
+            for (let i = 0; i < deltas.length; i++) delta += deltas[i] * this.weightsHiddenOutput[i][j];
+            delta *= 2 * hidden[j] * (1 - hidden[j]);
+            b1[j][0] += delta;
+            for (let k = 0; k < inputs.length; k++) w1[j][k] += delta * (2 * inputs[k] - 1);
+        }
+    }
+
+    applyAdam(count, learningRate) {
+        const t = ++this.updates;
+        const rate = learningRate * Math.sqrt(1 - 0.999 ** t) / (1 - 0.9 ** t);
+        this.parameters.forEach((matrix, i) => {
+            for (let j = 0; j < matrix.length; j++) {
+                const m = this.firstMoment[i][j], v = this.secondMoment[i][j], grad = this.gradient[i][j];
+                for (let k = 0; k < grad.length; k++) {
+                    const g = grad[k] / count;
+                    m[k] = 0.9 * m[k] + 0.1 * g;
+                    v[k] = 0.999 * v[k] + 0.001 * g * g;
+                    matrix[j][k] += rate * m[k] / (Math.sqrt(v[k]) + 1e-8);
+                    grad[k] = 0;
+                }
+            }
+        });
+    }
+}
+
 class ReinforcementLearning {
     constructor() {
-        // 并行训练的agent数量
         this.populationSize = 8;
-        this.population = [];
-        
-        // 训练用网络（episode 结束后更新）
-        this.sharedBrain = new NeuralNetwork(7, 12, 3);
-        // RL 不应该带“默认偏向 idle”这种先验（那是给 GA/监督式启发用的）
-        this.sharedBrain.neutralizeOutputBias();
-        // 行为策略网络（episode 内冻结，避免“边跑边改策略”导致轨迹无效）
-        this.policyBrain = this.sharedBrain.copy();
-        
-        // 创建初始种群（所有agent共享网络）
-        for (let i = 0; i < this.populationSize; i++) {
-            this.population.push({
-                trajectory: [], // 存储轨迹 [{state, action, reward}]
-                totalReward: 0,
-                episodeReward: 0,
-                score: 0, // 游戏分数
-                isDead: false // 标记是否已死亡
-            });
-        }
-        
-        // 学习参数（更稳定的默认值）
         this.learningRate = 0.03;
         this.gamma = 0.98;
         this.rewardScale = 0.2;
-        this.entropyCoef = 0.01; // 鼓励探索
-        this.advantageClip = 5;  // 限制优势值，避免梯度爆炸
-        this.weightClip = 2.0;   // 限制权重范围
+        this.reset();
+    }
 
-        // 调试开关：用于确认“确实在学习”（权重变化/动作分布）
-        this.debug = false;
-        
+    reset() {
+        this.sharedBrain = new RLNetwork(3);
+        this.critic = new RLNetwork(1);
+        this.resetBatch();
         this.episode = 0;
-        this.episodeRewards = [];
         this.averageReward = 0;
-
-        // 基线（降低方差）
-        this.baseline = 0;
-        this.baselineMomentum = 0.9;
-        
-        // 统计数据
-        this.stats = {
-            episodeHistory: [],
-            rewardHistory: [],
-            avgRewardHistory: []
-        };
+        this.stats = { episodeHistory: [], rewardHistory: [], avgRewardHistory: [] };
     }
 
-    getWeightAbsSum(brain) {
-        const sumAbsMatrix = (m) => {
-            let s = 0;
-            for (let i = 0; i < m.length; i++) {
-                for (let j = 0; j < m[i].length; j++) {
-                    s += Math.abs(m[i][j]);
-                }
-            }
-            return s;
-        };
-
-        return (
-            sumAbsMatrix(brain.weightsInputHidden) +
-            sumAbsMatrix(brain.weightsHiddenOutput) +
-            sumAbsMatrix(brain.biasHidden) +
-            sumAbsMatrix(brain.biasOutput)
-        );
-    }
-    
-    
-    // 前向传播：隐藏层 sigmoid，输出层 logits（不做 sigmoid）
-    forwardLogits(brain, inputs) {
-        const inputMatrix = [];
-        for (let i = 0; i < inputs.length; i++) {
-            inputMatrix[i] = [inputs[i]];
-        }
-
-        let hiddenRaw = brain.matrixMultiply(brain.weightsInputHidden, inputMatrix);
-        hiddenRaw = brain.matrixAdd(hiddenRaw, brain.biasHidden);
-        const hidden = brain.applyActivation(hiddenRaw);
-
-        let logitsRaw = brain.matrixMultiply(brain.weightsHiddenOutput, hidden);
-        logitsRaw = brain.matrixAdd(logitsRaw, brain.biasOutput);
-
-        const logits = [];
-        for (let i = 0; i < brain.outputNodes; i++) {
-            logits.push(logitsRaw[i][0]);
-        }
-
-        return { inputMatrix, hidden, logits };
+    resetBatch() {
+        this.population = Array.from({ length: this.populationSize }, () => ({
+            trajectory: [], totalReward: 0, score: 0, isDead: false,
+            passed: 0, avoided: 0, jumps: 0
+        }));
     }
 
-    softmax(logits) {
-        // 数值稳定 softmax
-        const maxLogit = Math.max(...logits);
-        const exps = logits.map(v => Math.exp(v - maxLogit));
-        const sum = exps.reduce((a, b) => a + b, 0) || 1;
-        return exps.map(v => v / sum);
-    }
-
-    // 决策 - 使用策略网络进行概率采样
     makeDecision(agentIndex, inputs) {
-        if (agentIndex >= this.population.length) return 'idle';
-        
-        const agent = this.population[agentIndex];
-        // 注意：用冻结的 policyBrain 采样动作，确保同一 episode 内策略不变
-        const { logits } = this.forwardLogits(this.policyBrain, inputs);
-        const probs = this.softmax(logits);
-        
-        // 根据概率分布采样动作
-        const actions = ['jump', 'idle', 'crouch'];
-        const rand = Math.random();
-        let cumProb = 0;
-        let selectedAction = 'idle';
-        let actionIndex = 1;
-        
-        for (let i = 0; i < probs.length; i++) {
-            cumProb += probs[i];
-            if (rand < cumProb) {
-                selectedAction = actions[i];
-                actionIndex = i;
-                break;
-            }
-        }
-        
-        // 存储状态-动作对用于梯度更新
-        agent.trajectory.push({
-            state: inputs.slice(),
-            action: actionIndex,
-            actionProb: probs[actionIndex],
-            reward: 0 // 稍后更新
-        });
-        
-        return selectedAction;
+        const policy = this.sharedBrain.getDetailedActivations(inputs);
+        const value = this.critic.getDetailedActivations(inputs);
+        const [jump, idle] = policy.outputs;
+        const r = Math.random();
+        const action = r < jump ? 0 : r < jump + idle ? 1 : 2;
+        this.population[agentIndex].trajectory.push({ policy, value, action, reward: 0, discount: 1 });
+        return ['jump', 'idle', 'crouch'][action];
     }
-    
-    // 更新 - 记录即时奖励
-    update(agentIndex, reward, isDone) {
-        if (agentIndex >= this.population.length) return;
 
-        if (!Number.isFinite(reward)) return;
-        
+    // 一个决策覆盖多个模拟帧。按实际经过的帧数累计回报和折扣。
+    update(agentIndex, reward) {
         const agent = this.population[agentIndex];
         agent.totalReward += reward;
-        
-        // 将奖励记录到轨迹的最后一步
-        if (agent.trajectory.length > 0) {
-            agent.trajectory[agent.trajectory.length - 1].reward += reward;
-        }
+        const step = agent.trajectory.at(-1);
+        if (!step) return;
+        step.reward += step.discount * reward;
+        step.discount *= this.gamma;
     }
-    
-    // 回合结束 - 使用REINFORCE算法更新网络
+
     endEpisode(agentIndex) {
-        if (agentIndex >= this.population.length) return;
-        
-        const agent = this.population[agentIndex];
-        agent.episodeReward = agent.totalReward;
-        
-        // 标记该 agent 已死亡
-        agent.isDead = true;
-        
-        // 检查是否所有agent都结束了
-        const allDead = this.population.every(a => a.isDead);
-        
-        if (allDead) {
-            const weightAbsBefore = this.debug ? this.getWeightAbsSum(this.sharedBrain) : 0;
-            const actionCounts = this.debug ? [0, 0, 0] : null; // jump/idle/crouch
-            const trajectoryBatch = [];
-            const allReturns = [];
-
-            // 先收集整批回报。不能逐 agent 标准化，否则表现最差和最好
-            // 的轨迹都会被强制成相同的零均值分布，跨个体优劣信号会消失。
-            for (const a of this.population) {
-                if (!a.trajectory || a.trajectory.length === 0) continue;
-
-                if (this.debug && actionCounts) {
-                    for (const step of a.trajectory) {
-                        if (step && Number.isInteger(step.action) && step.action >= 0 && step.action < 3) {
-                            actionCounts[step.action]++;
-                        }
-                    }
-                }
-
-                // 计算每一步的折扣回报（从后往前）
-                const returns = [];
-                let G = 0;
-                for (let t = a.trajectory.length - 1; t >= 0; t--) {
-                    const r = a.trajectory[t].reward;
-                    G = (Number.isFinite(r) ? r : 0) + this.gamma * G;
-                    returns.unshift(G);
-                }
-
-                trajectoryBatch.push({ agent: a, returns });
-                allReturns.push(...returns);
-            }
-
-            const meanReturn = allReturns.length > 0
-                ? allReturns.reduce((x, y) => x + y, 0) / allReturns.length
-                : 0;
-            const returnStd = allReturns.length > 1
-                ? Math.sqrt(allReturns.reduce((sum, value) => sum + Math.pow(value - meanReturn, 2), 0) / allReturns.length)
-                : 1;
-            this.baseline = this.episode === 0
-                ? meanReturn
-                : this.baselineMomentum * this.baseline + (1 - this.baselineMomentum) * meanReturn;
-
-            // 所有梯度都按生成轨迹时冻结的策略计算，再应用到训练网络。
-            const batchScale = 1 / Math.max(1, allReturns.length);
-            for (const { agent, returns } of trajectoryBatch) {
-                for (let t = 0; t < agent.trajectory.length; t++) {
-                    const step = agent.trajectory[t];
-                    const advantage = ((returns[t] - this.baseline) / (returnStd + 1e-8)) * this.rewardScale;
-                    if (!Number.isFinite(advantage)) continue;
-                    this.updatePolicyGradient(this.sharedBrain, step.state, step.action, advantage, this.policyBrain, batchScale);
-                }
-                agent.trajectory = [];
-            }
-
-            // 计算本回合统计
-            const rewards = this.population.map(a => a.episodeReward);
-            const scores = this.population.map(a => a.score);
-            const avgReward = rewards.reduce((a, b) => a + b, 0) / rewards.length;
-            const maxScore = Math.max(...scores);
-            
-            this.episodeRewards.push(avgReward);
-            this.averageReward = this.episodeRewards.slice(-100).reduce((a, b) => a + b, 0) / 
-                                Math.min(100, this.episodeRewards.length);
-            
-            // 递增 episode
-            this.episode++;
-            
-            console.log(`Episode ${this.episode} completed: Avg Reward = ${avgReward.toFixed(2)}, Max Score = ${maxScore}`);
-            
-            // 记录历史
-            this.stats.episodeHistory.push(this.episode);
-            this.stats.rewardHistory.push(avgReward);
-            this.stats.avgRewardHistory.push(this.averageReward);
-            
-            // 重置所有agent
-            for (let agent of this.population) {
-                agent.totalReward = 0;
-                agent.episodeReward = 0;
-                agent.score = 0;
-                agent.isDead = false; // 清除死亡标志
-            }
-
-            // 刷新冻结策略：下一局使用更新后的网络
-            this.policyBrain = this.sharedBrain.copy();
-
-            if (this.debug) {
-                const weightAbsAfter = this.getWeightAbsSum(this.sharedBrain);
-                const delta = weightAbsAfter - weightAbsBefore;
-                const totalActions = (actionCounts ? (actionCounts[0] + actionCounts[1] + actionCounts[2]) : 0) || 1;
-                const pJump = actionCounts ? (actionCounts[0] / totalActions) : 0;
-                const pIdle = actionCounts ? (actionCounts[1] / totalActions) : 0;
-                const pCrouch = actionCounts ? (actionCounts[2] / totalActions) : 0;
-                console.log(
-                    `[RL debug] episode=${this.episode} | |w|Δ=${delta.toFixed(6)} | action% jump=${(pJump*100).toFixed(1)} idle=${(pIdle*100).toFixed(1)} crouch=${(pCrouch*100).toFixed(1)}`
-                );
-            }
-            
-                // UI 由主循环统一刷新；避免在算法模块里触发 UI 更新
-        }
+        this.population[agentIndex].isDead = true;
+        if (this.population.every(a => a.isDead)) this.finishBatch();
     }
-    
-    // 使用策略梯度更新网络权重
-    updatePolicyGradient(brain, state, actionIndex, advantage, behaviorBrain = this.policyBrain, gradientScale = 1) {
-        const referenceBrain = behaviorBrain || brain;
-        const { inputMatrix, hidden, logits } = this.forwardLogits(referenceBrain, state);
-        const probs = this.softmax(logits);
-        const stepSize = this.learningRate * Math.max(0, Number.isFinite(gradientScale) ? gradientScale : 1);
 
-        const safeAdvantage = Math.max(-this.advantageClip, Math.min(this.advantageClip, advantage));
-
-        // 计算输出层梯度（对 logits）：(indicator - prob) * advantage + 正确的 entropy 正则
-        const logp = probs.map(p => Math.log(p + 1e-8));
-        let entropySum = 0;
-        for (let i = 0; i < probs.length; i++) {
-            entropySum += probs[i] * (logp[i] + 1);
-        }
-
-        const outputGradients = [];
-        for (let i = 0; i < brain.outputNodes; i++) {
-            const indicator = (i === actionIndex) ? 1 : 0;
-            const policyGrad = (indicator - probs[i]) * safeAdvantage;
-            const entropyGrad = probs[i] * (entropySum - (logp[i] + 1));
-            outputGradients[i] = policyGrad + this.entropyCoef * entropyGrad;
-        }
-        
-        // 为了计算隐藏层梯度，先保存更新前的 W2
-        const w2Before = referenceBrain.weightsHiddenOutput.map(row => row.slice());
-
-        // 反向传播更新输出层权重（梯度上升）
-        for (let i = 0; i < brain.weightsHiddenOutput.length; i++) {
-            for (let j = 0; j < brain.weightsHiddenOutput[i].length; j++) {
-                // 使用实际的隐藏层激活值
-                const hiddenActivation = hidden[j][0];
-                const gradient = outputGradients[i] * hiddenActivation * stepSize;
-                brain.weightsHiddenOutput[i][j] = Math.max(-this.weightClip, Math.min(this.weightClip, brain.weightsHiddenOutput[i][j] + gradient));
+    finishBatch() {
+        const steps = [];
+        for (const agent of this.population) {
+            let nextValue = 0;
+            let advantage = 0;
+            for (let t = agent.trajectory.length - 1; t >= 0; t--) {
+                const step = agent.trajectory[t];
+                const value = step.value.outputs[0];
+                const delta = step.reward * this.rewardScale + step.discount * nextValue - value;
+                advantage = delta + 0.95 * step.discount * advantage;
+                step.advantage = advantage;
+                nextValue = value;
+                steps.push(step);
             }
-            // 更新偏置
-            brain.biasOutput[i][0] = Math.max(-this.weightClip, Math.min(this.weightClip, brain.biasOutput[i][0] + outputGradients[i] * stepSize));
         }
-        
-        // 计算隐藏层梯度
-        const hiddenGradients = [];
-        for (let j = 0; j < brain.hiddenNodes; j++) {
-            let gradient = 0;
-            for (let i = 0; i < brain.outputNodes; i++) {
-                gradient += outputGradients[i] * w2Before[i][j];
+        if (steps.length) {
+            const mean = steps.reduce((s, step) => s + step.advantage, 0) / steps.length;
+            const variance = steps.reduce((s, step) => s + (step.advantage - mean) ** 2, 0) / steps.length;
+            for (const step of steps) {
+                const probs = step.policy.outputs;
+                const advantage = (step.advantage - mean) / Math.sqrt(variance + 1e-6);
+                const logs = probs.map(p => Math.log(p + 1e-10));
+                const entropy = -probs.reduce((s, p, i) => s + p * logs[i], 0);
+                this.sharedBrain.accumulate(step.policy, probs.map((p, i) =>
+                    ((i === step.action ? 1 : 0) - p) * advantage - 0.01 * p * (logs[i] + entropy)
+                ));
+                this.critic.accumulate(step.value, [step.advantage]);
             }
-            // sigmoid 导数: f'(x) = f(x) * (1 - f(x))
-            const hiddenActivation = hidden[j][0];
-            gradient *= hiddenActivation * (1 - hiddenActivation);
-            hiddenGradients[j] = gradient;
+            this.sharedBrain.applyAdam(steps.length, this.learningRate);
+            this.critic.applyAdam(steps.length, this.learningRate);
         }
-        
-        // 反向传播更新隐藏层权重
-        for (let j = 0; j < brain.weightsInputHidden.length; j++) {
-            for (let k = 0; k < brain.weightsInputHidden[j].length; k++) {
-                const inputValue = inputMatrix[k][0];
-                const gradient = hiddenGradients[j] * inputValue * stepSize;
-                brain.weightsInputHidden[j][k] = Math.max(-this.weightClip, Math.min(this.weightClip, brain.weightsInputHidden[j][k] + gradient));
-            }
-            // 更新偏置
-            brain.biasHidden[j][0] = Math.max(-this.weightClip, Math.min(this.weightClip, brain.biasHidden[j][0] + hiddenGradients[j] * stepSize));
-        }
+
+        const meanReward = this.population.reduce((s, a) => s + a.totalReward, 0) / this.populationSize;
+        this.stats.episodeHistory.push(++this.episode);
+        this.stats.rewardHistory.push(meanReward);
+        const recent = this.stats.rewardHistory.slice(-100);
+        this.averageReward = recent.reduce((a, b) => a + b, 0) / recent.length;
+        this.stats.avgRewardHistory.push(this.averageReward);
+        this.resetBatch();
     }
-    
-    // 重置算法
-    reset() {
-        this.sharedBrain = new NeuralNetwork(7, 12, 3);
-        this.sharedBrain.neutralizeOutputBias();
-        this.policyBrain = this.sharedBrain.copy();
-        this.population = [];
-        for (let i = 0; i < this.populationSize; i++) {
-            this.population.push({
-                trajectory: [],
-                totalReward: 0,
-                episodeReward: 0,
-                score: 0,
-                isDead: false
-            });
-        }
-        this.episode = 0;
-        this.episodeRewards = [];
-        this.averageReward = 0;
-        this.baseline = 0;
-        this.stats = {
-            episodeHistory: [],
-            rewardHistory: [],
-            avgRewardHistory: []
-        };
-    }
-    
-    // 获取统计信息
+
     getStats() {
-        const totalReward = this.population.reduce((sum, a) => sum + a.totalReward, 0);
-        const currentMaxScore = this.population.length > 0 ? Math.max(...this.population.map(a => a.score)) : 0;
         return {
-            episode: this.episode,
-            populationSize: this.populationSize,
-            totalReward: totalReward,
+            episode: this.episode, populationSize: this.populationSize,
+            totalReward: this.population.reduce((s, a) => s + a.totalReward, 0),
             averageReward: this.averageReward,
-            currentMaxScore: currentMaxScore,
-            learningRate: this.learningRate,
-            gamma: this.gamma,
-            rewardScale: this.rewardScale,
-            networkSize: `7-12-3`,
-            history: this.stats
+            currentMaxScore: Math.max(...this.population.map(a => a.score)),
+            learningRate: this.learningRate, gamma: this.gamma, rewardScale: this.rewardScale,
+            networkSize: '7-12-3', history: this.stats
         };
     }
-    
-    // 调整参数
+
     setPopulationSize(value) {
-        const newSize = Math.max(1, Math.min(20, value));
-        if (newSize === this.populationSize && this.population.length === newSize) return;
-
+        const count = Math.floor(value);
+        if (!Number.isFinite(count)) return false;
+        const newSize = Math.max(1, Math.min(20, count));
+        if (newSize === this.populationSize) return false;
         this.populationSize = newSize;
-
-        // 调整 population 大小，避免 game.js 创建的 dinos 数量与 RL 内部 population 不一致
-        const nextPopulation = [];
-        for (let i = 0; i < newSize; i++) {
-            nextPopulation.push(
-                this.population[i] || {
-                    trajectory: [],
-                    totalReward: 0,
-                    episodeReward: 0,
-                    score: 0,
-                    isDead: false
-                }
-            );
-        }
-
-        // 清理状态：改变 agent 数量相当于开启一个新的并行批次
-        for (const agent of nextPopulation) {
-            agent.trajectory = [];
-            agent.totalReward = 0;
-            agent.episodeReward = 0;
-            agent.score = 0;
-            agent.isDead = false;
-        }
-
-        this.population = nextPopulation;
-        // 确保行为策略网络与训练网络同步（下一局重新采样）
-        this.policyBrain = this.sharedBrain.copy();
+        this.resetBatch();
+        return true;
     }
-    
+
     setLearningRate(value) {
         this.learningRate = Math.max(0.0001, Math.min(0.1, value));
     }
 
     setGamma(value) {
-        // 经验上取 (0, 1)；允许 UI 映射到 0.9~0.99
-        this.gamma = Math.max(0.0, Math.min(0.999, value));
+        this.gamma = Math.max(0, Math.min(0.999, value));
     }
-    
+
     setRewardScale(value) {
         this.rewardScale = Math.max(0.001, Math.min(0.2, value));
     }
 }
-
-// RL 控制器：把 RL 特有的“状态输入/动作执行/奖励计算”从 game.js 中抽离
-// 仍保持全局 class（与当前项目的脚本加载方式一致）

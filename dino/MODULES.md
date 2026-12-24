@@ -33,7 +33,7 @@
 `js/dino.js`
 - `class Dino`
   - 行为：`update()`/`updatePhysics()`/`jump()`/`crouch()`/`stopCrouch()`/`executeAction()`
-  - 感知：`getNetworkInputs()`/`isCrouchRelevantFlyingObstacle()`
+  - 感知：`obstacleDistance()`/`obstacleClearance()`/`getNetworkInputs()`/`isCrouchRelevantFlyingObstacle()`
   - 统计：`checkPassedObstacles()`/`getStateInfo()`
   - 碰撞/渲染：`checkCollision()`/`draw()`/`drawDinoBody()`/`drawDeadEyes()`
 
@@ -61,21 +61,22 @@
   - 统计：`getStats()`/`getElites()`/`getBestIndividual()`/`adaptParameters()`
 
 `js/reinforcementLearning.js`
-- `class ReinforcementLearning`（REINFORCE）
-  - 采样：`makeDecision()`/`softmax()`/`forwardLogits()`
-  - 训练：`update()`/`endEpisode()`/`updatePolicyGradient()`
+- `class RLNetwork`：策略和价值网络共用的前向、梯度累积与 Adam 更新
+- `class ReinforcementLearning`（同步 Actor-Critic）
+  - 采样与回报：`makeDecision()`/`update()`
+  - 批次训练：`endEpisode()`/`finishBatch()`/`resetBatch()`
   - 配置：`setPopulationSize()`/`setLearningRate()`/`setRewardScale()`/`setGamma()`/`reset()`/`getStats()`
 
 ## 训练接口层
 `js/training.js`
-- `class BaseTrainer`：统一钩子接口。
+- `class BaseTrainer`：统一钩子接口，`beforeDinoUpdate()` 处理跳跃期间跳过决策、动作保持和执行。
 - `class GATrainer`
   - `start()`：构建 GA dinos
-  - `beforeDinoUpdate()`：最大输出动作选择
-  - `onDinoDeath()`/`postUpdate()`：记录统计并触发 GA 迭代
+  - `getInputs()`/`observeCourse()`/`chooseAction()`：特征缩放、赛道统计和最大输出动作选择
+  - `postUpdate()`：记录统计并触发 GA 迭代
 - `class RLTrainer`
   - `start()`：创建并行 agent
-  - `beforeDinoUpdate()`：采样动作与奖励塑形
+  - `chooseAction()`/`afterDinoUpdate()`：采样动作与记录实际避障结果
   - `onDinoDeath()`/`postUpdate()`：收集轨迹并推进 episode
 - `createTrainerForMode(mode)`：工厂函数。
 
