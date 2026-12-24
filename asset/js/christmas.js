@@ -1,70 +1,103 @@
 (function () {
+    // Smooth, seamless noise. Sample it at two scales instead of hashing eight
+    // lattice points for every cell on every frame.
+    function createNoiseTile() {
+        const points = Float32Array.from({ length: 16 * 16 }, () => Math.random());
+        const tile = new Float32Array(256 * 256);
+        for (let y = 0; y < 256; y++) {
+            const row = (y >> 4) * 16;
+            const nextRow = (row + 16) & 255;
+            const v = (y % 16) / 16;
+            for (let x = 0; x < 256; x++) {
+                const col = x >> 4;
+                const nextCol = (col + 1) & 15;
+                const u = (x % 16) / 16;
+                const top = points[row + col] * (1 - u) + points[row + nextCol] * u;
+                const bottom = points[nextRow + col] * (1 - u) + points[nextRow + nextCol] * u;
+                tile[y * 256 + x] = top * (1 - v) + bottom * v;
+            }
+        }
+        return tile;
+    }
+
+    function createPixelIcon(href, size) {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('aria-hidden', 'true');
+        svg.setAttribute('width', size);
+        svg.setAttribute('height', size);
+        const use = document.createElementNS(svg.namespaceURI, 'use');
+        use.setAttribute('href', href);
+        svg.appendChild(use);
+        return svg;
+    }
+
     class ChristmasEffectsManager {
         constructor() {
             this.isActive = false;
-            this.christmasInterval = null;
             this.lightAnimationFrame = null;
-            this.gridCanvas = null;
-            this.gridCtx = null;
-            this.mouseX = window.innerWidth / 2;
-            this.mouseY = window.innerHeight / 2;
-            this.clickCount = 0;
-            this.nextFireworkClick = this.getNextFireworkClick();
-
+            this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+            this.updatePlayback = this.updatePlayback.bind(this);
             this.updateMouseLight = this.updateMouseLight.bind(this);
             this.handleResize = this.handleResize.bind(this);
             this.handleDocumentClick = this.handleDocumentClick.bind(this);
+            this.queueLight = this.queueLight.bind(this);
             this.animateGridLight = this.animateGridLight.bind(this);
         }
 
         start() {
-            if (this.isActive) {
-                return;
-            }
-
+            if (this.isActive) return;
             this.isActive = true;
             this.clickCount = 0;
             this.nextFireworkClick = this.getNextFireworkClick();
             this.applyDecorations();
 
-            document.addEventListener('click', this.handleDocumentClick);
-            document.addEventListener('mousemove', this.updateMouseLight);
+            this.gridCanvas = document.createElement('canvas');
+            this.gridCanvas.className = 'bg-grid-canvas';
+            this.gridCanvas.setAttribute('aria-hidden', 'true');
+            this.gridCtx = this.gridCanvas.getContext('2d');
+            document.body.appendChild(this.gridCanvas);
+            this.noise ??= createNoiseTile();
+            this.handleResize();
 
-            this.startSnowfall();
-            this.initGridLightEffect();
+            document.addEventListener('click', this.handleDocumentClick);
+            document.addEventListener('pointermove', this.updateMouseLight);
+            document.addEventListener('visibilitychange', this.updatePlayback);
+            this.reducedMotion.addEventListener('change', this.updatePlayback);
+            window.addEventListener('resize', this.handleResize);
+            this.updatePlayback();
         }
 
         stop() {
-            if (!this.isActive && !this.gridCanvas && !this.christmasInterval) {
-                return;
-            }
-
+            if (!this.isActive) return;
             this.isActive = false;
+            this.updatePlayback();
             this.resetDecorations();
-
-            if (this.christmasInterval) {
-                clearInterval(this.christmasInterval);
-                this.christmasInterval = null;
-            }
-
-            if (this.lightAnimationFrame) {
-                cancelAnimationFrame(this.lightAnimationFrame);
-                this.lightAnimationFrame = null;
-            }
-
             document.removeEventListener('click', this.handleDocumentClick);
-            document.removeEventListener('mousemove', this.updateMouseLight);
+            document.removeEventListener('pointermove', this.updateMouseLight);
+            document.removeEventListener('visibilitychange', this.updatePlayback);
+            this.reducedMotion.removeEventListener('change', this.updatePlayback);
             window.removeEventListener('resize', this.handleResize);
+            this.gridCanvas.remove();
+            this.gridCanvas = this.gridCtx = this.image = this.falloff = null;
+            this.mouseX = this.mouseY = null;
+        }
 
-            if (this.gridCanvas) {
-                this.gridCanvas.remove();
-                this.gridCanvas = null;
-                this.gridCtx = null;
+        updatePlayback() {
+            clearInterval(this.snowInterval);
+            clearInterval(this.lightInterval);
+            cancelAnimationFrame(this.lightAnimationFrame);
+            this.lightAnimationFrame = null;
+            if (!this.isActive || document.hidden || this.reducedMotion.matches) {
+                clickParticles.clear();
+                document.querySelectorAll('.christmas-snowflake, .christmas-message').forEach(el => el.remove());
             }
+            if (!this.isActive || document.hidden) return;
 
-            document.querySelectorAll('.christmas-snowflake').forEach((el) => el.remove());
-            document.querySelectorAll('.christmas-sparkle').forEach((el) => el.remove());
-            document.querySelectorAll('.christmas-message').forEach((el) => el.remove());
+            this.queueLight();
+            if (this.reducedMotion.matches) return;
+            this.snowInterval = setInterval(() => this.createFallingSnowflake(), 2000 + Math.random() * 2000);
+            // Slow ambient flicker. Pointer input can still schedule the very next frame.
+            this.lightInterval = setInterval(this.queueLight, 100);
         }
 
         applyDecorations() {
@@ -82,179 +115,105 @@
             });
         }
 
-        startSnowfall() {
-            this.christmasInterval = setInterval(() => {
-                this.createFallingSnowflake();
-            }, 2000 + Math.random() * 2000);
-        }
-
         updateMouseLight(event) {
+            if (this.reducedMotion.matches || (event.clientX === this.mouseX && event.clientY === this.mouseY)) return;
             this.mouseX = event.clientX;
             this.mouseY = event.clientY;
+            this.gradientDirty = true;
+            this.queueLight();
+        }
+
+        handleResize() {
+            if (!this.gridCtx) return;
+            const width = Math.max(1, Math.ceil(window.innerWidth / 8));
+            const height = Math.max(1, Math.ceil(window.innerHeight / 8));
+            if (this.image?.width !== width || this.image?.height !== height) {
+                this.gridCanvas.width = width;
+                this.gridCanvas.height = height;
+                this.image = this.gridCtx.createImageData(width, height);
+                this.falloff = new Float32Array(width * height);
+            }
+            this.gradientDirty = true;
+            this.queueLight();
+        }
+
+        queueLight() {
+            if (this.gridCtx && !document.hidden) {
+                this.lightAnimationFrame ??= requestAnimationFrame(this.animateGridLight);
+            }
+        }
+
+        // Color and distance only depend on the cursor, not the flicker.
+        updateGradient() {
+            const { data, width, height } = this.image;
+            const mx = Math.min(this.mouseX ?? innerWidth / 2, innerWidth) * width / innerWidth;
+            const my = Math.min(this.mouseY ?? innerHeight / 2, innerHeight) * height / innerHeight;
+            let i = 0;
+            for (let y = 0; y < height; y++) {
+                const dy = Math.abs(y + 0.5 - my);
+                for (let x = 0; x < width; x++, i++) {
+                    const dx = Math.abs(x + 0.5 - mx);
+                    const distance = Math.cbrt(dx * dx * dx + dy * dy * dy);
+                    const t = Math.max(0, Math.min(1, (distance - 16) / 12));
+                    data[i * 4] = 244 - 14 * t;
+                    data[i * 4 + 1] = 162 - 105 * t;
+                    data[i * 4 + 2] = 97 - 27 * t;
+                    this.falloff[i] = 20 / (1 + distance / 15);
+                }
+            }
+            this.gradientDirty = false;
+        }
+
+        animateGridLight(timestamp) {
+            this.lightAnimationFrame = null;
+            if (this.gradientDirty) this.updateGradient();
+
+            const { data, width, height } = this.image;
+            const { noise, falloff } = this;
+            const shiftX = Math.floor(timestamp * 0.008);
+            const shiftY = Math.floor(timestamp * 0.005);
+            let i = 0;
+            for (let y = 0; y < height; y++) {
+                const rowA = ((y * 2 + shiftY) & 255) * 256;
+                const rowB = ((y + shiftX + 128) & 255) * 256;
+                for (let x = 0; x < width; x++, i++) {
+                    const a = noise[rowA + ((x * 2 + shiftX) & 255)];
+                    const b = noise[rowB + ((x + shiftX + shiftY) & 255)];
+                    const level = Math.floor(falloff[i] * (0.8 + (a + b) * 0.1));
+                    data[i * 4 + 3] = level * (255 / 20);
+                }
+            }
+            this.gridCtx.putImageData(this.image, 0, 0);
+        }
+
+        createFallingSnowflake() {
+            const snowflake = createPixelIcon('#px-snowflake', 24);
+            snowflake.classList.add('christmas-snowflake');
+            snowflake.style.left = Math.random() * (window.innerWidth - 24) + 'px';
+
+            const duration = 8 + Math.random() * 7;
+            snowflake.style.animationDuration = duration + 's';
+
+            document.body.appendChild(snowflake);
+
+            snowflake.addEventListener('animationend', () => snowflake.remove(), { once: true });
         }
 
         getNextFireworkClick() {
             return Math.floor(Math.random() * 5) + 3;
         }
 
-        initGridLightEffect() {
-            if (!this.gridCanvas) {
-                this.gridCanvas = document.createElement('canvas');
-                this.gridCanvas.className = 'bg-grid-canvas';
-                this.gridCanvas.style.imageRendering = 'pixelated';
-                document.body.appendChild(this.gridCanvas);
-                this.gridCtx = this.gridCanvas.getContext('2d');
-            }
-
-            this.handleResize();
-            window.addEventListener('resize', this.handleResize);
-            this.animateGridLight();
-        }
-
-        handleResize() {
-            if (!this.gridCanvas) {
-                return;
-            }
-
-            const pixelSize = 8;
-            this.gridCanvas.width = Math.ceil(window.innerWidth / pixelSize);
-            this.gridCanvas.height = Math.ceil(window.innerHeight / pixelSize);
-            this.gridCanvas.style.width = window.innerWidth + 'px';
-            this.gridCanvas.style.height = window.innerHeight + 'px';
-        }
-
-        animateGridLight() {
-            if (!this.gridCanvas || !this.gridCtx || !this.isActive) {
-                return;
-            }
-
-            const time = Date.now() / 1000;
-            const width = this.gridCanvas.width;
-            const height = this.gridCanvas.height;
-            const pixelSize = window.innerWidth / width;
-
-            this.gridCtx.clearRect(0, 0, width, height);
-
-            const mouseGridX = this.mouseX / pixelSize;
-            const mouseGridY = this.mouseY / pixelSize;
-
-            for (let x = 0; x < width; x++) {
-                for (let y = 0; y < height; y++) {
-                    const dx = x - mouseGridX;
-                    const dy = y - mouseGridY;
-                    const distance = Math.pow(Math.abs(dx * dx * dx) + Math.abs(dy * dy * dy), 1 / 3);
-                    const distanceFactor = 1 / (1 + distance / 15);
-
-                    const noiseA = this.perlinNoise(x * 0.1 + time * 0.5, y * 0.1 + time * 0.3, 12345);
-                    const noiseB = this.perlinNoise(x * 0.05 + time * 0.8, y * 0.05 + time * 0.6, 54321);
-
-                    let brightness = distanceFactor * (0.8 + noiseA * 0.1 + noiseB * 0.1);
-                    brightness = Math.max(0, Math.min(1, brightness));
-                    brightness = Math.floor(brightness * 20) / 20;
-
-                    if (brightness <= 0.01) {
-                        continue;
-                    }
-
-                    const normalizedDist = distance / 40;
-                    let r;
-                    let g;
-                    let b;
-
-                    if (normalizedDist < 0.4) {
-                        r = 244;
-                        g = 162;
-                        b = 97;
-                    } else if (normalizedDist < 0.7) {
-                        const t = (normalizedDist - 0.4) / 0.3;
-                        r = Math.floor(244 + (230 - 244) * t);
-                        g = Math.floor(162 + (57 - 162) * t);
-                        b = Math.floor(97 + (70 - 97) * t);
-                    } else {
-                        r = 230;
-                        g = 57;
-                        b = 70;
-                    }
-
-                    this.gridCtx.fillStyle = `rgba(${r}, ${g}, ${b}, ${brightness})`;
-                    this.gridCtx.fillRect(x, y, 1, 1);
-                }
-            }
-
-            this.lightAnimationFrame = requestAnimationFrame(this.animateGridLight);
-        }
-
-        perlinNoise(x, y, seed) {
-            const xFloor = Math.floor(x) & 255;
-            const yFloor = Math.floor(y) & 255;
-            const xf = x - Math.floor(x);
-            const yf = y - Math.floor(y);
-
-            const hash = (gridX, gridY) => {
-                let h = seed + gridX * 374761393 + gridY * 668265263;
-                h = (h ^ (h >> 13)) * 1274126177;
-                return (h ^ (h >> 16)) & 255;
-            };
-
-            const fade = (t) => t * t * t * (t * (t * 6 - 15) + 10);
-            const lerp = (a, b, t) => a + t * (b - a);
-
-            const u = fade(xf);
-            const v = fade(yf);
-
-            const a = hash(xFloor, yFloor);
-            const b = hash(xFloor + 1, yFloor);
-            const c = hash(xFloor, yFloor + 1);
-            const d = hash(xFloor + 1, yFloor + 1);
-
-            return lerp(lerp(a, b, u), lerp(c, d, u), v) / 255;
-        }
-
-        createFallingSnowflake() {
-            const snowflake = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-            snowflake.setAttribute('class', 'christmas-snowflake');
-            snowflake.setAttribute('width', '24');
-            snowflake.setAttribute('height', '24');
-            snowflake.setAttribute('viewBox', '0 0 16 16');
-            snowflake.setAttribute('fill', 'currentColor');
-            snowflake.style.left = Math.random() * (window.innerWidth - 24) + 'px';
-
-            const duration = 8 + Math.random() * 7;
-            snowflake.style.animationDuration = duration + 's';
-
-            const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-            use.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', '#px-snowflake');
-            snowflake.appendChild(use);
-
-            document.body.appendChild(snowflake);
-
-            window.setTimeout(() => {
-                snowflake.remove();
-            }, duration * 1000);
-        }
-
         handleDocumentClick(event) {
-            if (!this.isActive) {
-                return;
-            }
+            if (this.reducedMotion.matches || event.target.closest('a, button')) return;
 
-            if (event.target.closest('a, button')) {
-                return;
-            }
-
+            // A tap may produce a click without a preceding pointer move.
+            this.updateMouseLight(event);
             this.clickCount += 1;
+            if (this.clickCount % 10 === 0) this.showChristmasMessage();
 
-            if (this.clickCount % 10 === 0) {
-                this.showChristmasMessage();
-            }
-
-            if (this.clickCount === this.nextFireworkClick) {
-                this.createFireworkExplosion(event.clientX, event.clientY);
-                this.nextFireworkClick += this.getNextFireworkClick();
-                return;
-            }
-
-            this.createSparkles(event.clientX, event.clientY);
+            const firework = this.clickCount === this.nextFireworkClick;
+            if (firework) this.nextFireworkClick += this.getNextFireworkClick();
+            clickParticles.emit(event.clientX, event.clientY, firework ? 'firework' : 'sparkle');
         }
 
         showChristmasMessage() {
@@ -274,83 +233,13 @@
             const message = messages[Math.floor(Math.random() * messages.length)];
             const messageEl = document.createElement('div');
             messageEl.className = 'christmas-message';
-            messageEl.textContent = message;
+            messageEl.setAttribute('role', 'status');
+            const sparkle = createPixelIcon('#px-sparkle', 16);
+            messageEl.append(sparkle, message, sparkle.cloneNode(true));
+            document.querySelector('.christmas-message')?.remove();
             document.body.appendChild(messageEl);
 
-            window.setTimeout(() => {
-                messageEl.remove();
-            }, 4000);
-        }
-
-        createSparkles(x, y) {
-            for (let i = 0; i < 8; i++) {
-                const sparkle = document.createElement('div');
-                sparkle.className = 'christmas-sparkle';
-
-                const angle = (i / 8) * 2 * Math.PI;
-                const distance = 40 + Math.random() * 30;
-
-                sparkle.style.left = x + 'px';
-                sparkle.style.top = y + 'px';
-                sparkle.style.setProperty('--tx', Math.cos(angle) * distance + 'px');
-                sparkle.style.setProperty('--ty', Math.sin(angle) * distance + 'px');
-
-                if (Math.random() > 0.5) {
-                    sparkle.style.background = 'var(--secondary)';
-                    sparkle.style.boxShadow = '0 0 10px var(--secondary), 0 0 20px var(--accent)';
-                }
-
-                document.body.appendChild(sparkle);
-
-                window.setTimeout(() => {
-                    sparkle.remove();
-                }, 800);
-            }
-        }
-
-        createFireworkExplosion(x, y) {
-            const particleCount = 30;
-            const colors = ['#e63946', '#f4a261', '#fef6e4', '#2a9d8f', '#e76f51'];
-
-            for (let i = 0; i < particleCount; i++) {
-                const particle = document.createElement('div');
-                particle.style.position = 'fixed';
-                particle.style.left = x + 'px';
-                particle.style.top = y + 'px';
-                particle.style.width = '6px';
-                particle.style.height = '6px';
-                particle.style.background = colors[Math.floor(Math.random() * colors.length)];
-                particle.style.pointerEvents = 'none';
-                particle.style.zIndex = '9999';
-                particle.style.borderRadius = '50%';
-                particle.style.boxShadow = '0 0 8px currentColor';
-                document.body.appendChild(particle);
-
-                const angle = (i / particleCount) * 2 * Math.PI;
-                const velocity = 150 + Math.random() * 100;
-                const gravity = 300;
-                const duration = 1.5 + Math.random() * 0.5;
-                const velocityX = Math.cos(angle) * velocity;
-                const velocityY = Math.sin(angle) * velocity;
-                const startTime = performance.now();
-
-                const animate = (currentTime) => {
-                    const elapsed = (currentTime - startTime) / 1000;
-
-                    if (elapsed >= duration) {
-                        particle.remove();
-                        return;
-                    }
-
-                    const deltaX = velocityX * elapsed;
-                    const deltaY = velocityY * elapsed + 0.5 * gravity * elapsed * elapsed;
-                    particle.style.transform = `translate(${deltaX}px, ${deltaY}px)`;
-                    particle.style.opacity = 1 - elapsed / duration;
-                    requestAnimationFrame(animate);
-                };
-
-                requestAnimationFrame(animate);
-            }
+            messageEl.addEventListener('animationend', () => messageEl.remove(), { once: true });
         }
     }
 

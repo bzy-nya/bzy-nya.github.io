@@ -1,6 +1,45 @@
 {
   "publications": [
     {
+      "id": "exact-local-sampling",
+      "title": "Exact Local Sampling from Coupling Independence",
+      "coauthors": [
+        {
+          "name": "Hongyang Liu",
+          "url": "https://lhy-gispzjz.github.io/"
+        },
+        {
+          "name": "Chunyang Wang",
+          "url": "https://wcysai.com/"
+        },
+        {
+          "name": "Yitong Yin",
+          "url": "https://tcs.nju.edu.cn/yinyt/"
+        }
+      ],
+      "abstract": [
+        "We show how to sample a single spin exactly under arbitrary pinning without constructing a coupling. Our algorithm makes local predictions and corrects them recursively. For spin systems with a fixed number of states, bounded coupling independence and conditional marginals bounded away from zero, the expected work is polynomial in the maximum degree $\\Delta$ and the local encoding length, regardless of graph size.",
+        "For the hard-core model with uniform activity, we obtain $O_\\delta(1)$ expected work per query in the tree-uniqueness region with slack $\\delta$. For the Ising model with uniform interaction strength, the zero-field uniqueness condition with the same slack suffices for all external fields, given unit-cost uniform access to indexed neighbors. Neither result requires a lower bound on marginals.",
+        "For matchings with fixed positive rational activity $\\lambda$, we answer $k$ edge queries online without preprocessing and sample their joint distribution exactly. Writing $L=\\log\\Delta$, the expected work as $\\Delta \\to \\infty$ is",
+        "$$k\\exp\\!\\left(\\frac{L^2}{8\\log 2}+O_\\lambda(L\\log L)\\right).$$",
+        "The leading constant is optimal even for sampling one edge of a tree to constant accuracy."
+      ],
+      "metadata": {
+        "type": "arxiv",
+        "venue": "Manuscript.",
+        "links": [
+          {
+            "label": "arxiv",
+            "url": "https://arxiv.org/abs/2612.31093"
+          },
+          {
+            "label": "pdf",
+            "url": "https://arxiv.org/pdf/2612.31093"
+          }
+        ]
+      }
+    },
+    {
       "id": "counting-lovasz-local-lemma",
       "title": "A Counting Lovász Local Lemma",
       "coauthors": [

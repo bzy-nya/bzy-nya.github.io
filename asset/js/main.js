@@ -112,30 +112,33 @@ function initCatAnimation() {
     let my = window.innerHeight / 2;
     let animationFrameId = null;
 
-    const handleMouseMove = (e) => {
-        mx = e.clientX; 
-        my = e.clientY; 
-    };
-
-    const animate = () => {
+    const updatePosition = () => {
+        animationFrameId = null;
+        const dx = mx - window.innerWidth / 2;
+        const dy = my - window.innerHeight / 2;
         cats.forEach((el, i) => {
             const strength = 0.008 + i * 0.002;
-            const centerX = window.innerWidth / 2;
-            const centerY = window.innerHeight / 2;
-            const deltaX = (mx - centerX) * strength;
-            const deltaY = (my - centerY) * strength;
-            el.style.transform = `translate(${deltaX}px, ${deltaY}px)`;
+            el.style.transform = `translate(${dx * strength}px, ${dy * strength}px)`;
         });
-        animationFrameId = requestAnimationFrame(animate);
+    };
+
+    const scheduleUpdate = () => {
+        animationFrameId ??= requestAnimationFrame(updatePosition);
+    };
+    const handleMouseMove = (e) => {
+        mx = e.clientX;
+        my = e.clientY;
+        scheduleUpdate();
     };
 
     document.addEventListener('mousemove', handleMouseMove);
-    animationFrameId = requestAnimationFrame(animate);
+    window.addEventListener('resize', scheduleUpdate);
 
     catAnimationController = {
         stop() {
             document.removeEventListener('mousemove', handleMouseMove);
-            if (animationFrameId) {
+            window.removeEventListener('resize', scheduleUpdate);
+            if (animationFrameId !== null) {
                 cancelAnimationFrame(animationFrameId);
                 animationFrameId = null;
             }
@@ -284,214 +287,210 @@ function initHiddenTextMosaics(root = document) {
     });
 }
 
-function renderPixelCornerLight(context, canvasSize, timestamp, itemIndex, channels) {
-    const [red = 255, green = 254, blue = 242] = channels;
+const cornerLightSize = 28;
+const cornerLightCells = buildCornerLightCells(cornerLightSize);
+
+// Every card uses the same glow shape. Only the flicker varies over time.
+function buildCornerLightCells(size) {
+    const cells = [];
+    for (let x = 0; x < size; x += 2) {
+        for (let y = 0; y < size; y += 2) {
+            const u = 1 - x / (size - 1);
+            const v = 1 - y / (size - 1);
+            const curve = u ** 0.55 + v ** 0.55;
+            const intensity = 8 * Math.exp(-2 - 20 * (curve - 0.5) ** 2
+                - 4 * (u - 0.35) ** 2 - 4 * (v - 0.35) ** 2);
+            if (intensity > 0.04) {
+                cells.push({ x, y, intensity, seed: x * 97 + y * 193 });
+            }
+        }
+    }
+    return cells;
+}
+
+function renderPixelCornerLight(context, timestamp, itemIndex, color) {
     const time = timestamp / 1000 + itemIndex * 0.37;
-    const curvedRatio = 0.65;
-    const curvedRatio2 = 0.55;
-
-    context.clearRect(0, 0, canvasSize, canvasSize);
-    for (let x = 0; x < canvasSize; x += 2) {
-        for (let y = 0; y < canvasSize; y += 2) {
-            const fromRight = (canvasSize - 1 - x) / (canvasSize - 1);
-            const fromBottom = (canvasSize - 1 - y) / (canvasSize - 1);
-            const seed = x * 97 + y * 193 + itemIndex * 389;
-            const edgeNoise = pixelEffectSmoothNoise(time * 0.58, seed + 17);
-            const curvedBoundary = Math.pow(fromRight, curvedRatio) + Math.pow(fromBottom, curvedRatio);
-            const curvedBoundary2 = Math.pow(fromRight, curvedRatio2) + Math.pow(fromBottom, curvedRatio2);
-
-            if (curvedBoundary > 0.97 + edgeNoise * 0.2) {
-                continue;
-            }
-
-            const slowNoise = pixelEffectSmoothNoise(time * 0.72, seed + 41);
-            const fastNoise = pixelEffectSmoothNoise(time * 1.46, seed + 83);
-            let brightness = Math.exp(-Math.pow(Math.abs(curvedBoundary2 - 0.5), 2) * 20 - 2) * 2;
-            brightness *= Math.exp(-Math.pow(Math.abs(fromRight - 0.35), 2) * 4) * 2;
-            brightness *= Math.exp(-Math.pow(Math.abs(fromBottom - 0.35), 2) * 4) * 2;
-
-            if (brightness <= 0.04) {
-                continue;
-            }
-
-            brightness = Math.min(1, brightness + slowNoise * 0.1 - fastNoise * 0.5);
-            const quantizedBrightness = Math.floor(brightness * 20) / 20;
-
-            if (quantizedBrightness <= 0.04) {
-                continue;
-            }
-
-            context.fillStyle = `rgba(${red}, ${green}, ${blue}, ${quantizedBrightness})`;
-            context.fillRect(x, y, 2, 2);
+    context.clearRect(0, 0, cornerLightSize, cornerLightSize);
+    context.fillStyle = color;
+    for (const cell of cornerLightCells) {
+        const seed = cell.seed + itemIndex * 389;
+        const slowNoise = pixelEffectSmoothNoise(time * 0.72, seed + 41);
+        const fastNoise = pixelEffectSmoothNoise(time * 1.46, seed + 83);
+        const brightness = cell.intensity + slowNoise * 0.1 - fastNoise * 0.5;
+        if (brightness >= 0.05) {
+            context.globalAlpha = Math.floor(Math.min(1, brightness) * 20) / 20;
+            context.fillRect(cell.x, cell.y, 2, 2);
         }
     }
 }
 
-function renderPixelBorderShadow(canvas, context, rect, timestamp, effectIndex, channels) {
-    const shadowPixelSize = 4;
-    const shadowInsetCells = 2;
-    const shadowSpreadCells = 3;
-    const cardWidth = Math.max(1, Math.round(rect.width / shadowPixelSize));
-    const cardHeight = Math.max(1, Math.round(rect.height / shadowPixelSize));
-    const targetWidth = cardWidth + shadowInsetCells + shadowSpreadCells;
-    const targetHeight = cardHeight + shadowInsetCells + shadowSpreadCells;
-    const displayWidth = Math.round(rect.width + (shadowInsetCells + shadowSpreadCells) * shadowPixelSize);
-    const displayHeight = Math.round(rect.height + (shadowInsetCells + shadowSpreadCells) * shadowPixelSize);
+const shadowInsetCells = 2;
+const shadowSpreadCells = 3;
+const shadowFalloff = Array.from({ length: shadowSpreadCells }, (_, distance) =>
+    (1 - distance / shadowSpreadCells) ** 1.35);
 
-    canvas.style.width = `${displayWidth}px`;
-    canvas.style.height = `${displayHeight}px`;
+function resizePixelBorderShadow(canvas, rect) {
+    const pixelSize = 4;
+    const padding = shadowInsetCells + shadowSpreadCells;
+    const width = Math.max(1, Math.round(rect.width / pixelSize)) + padding;
+    const height = Math.max(1, Math.round(rect.height / pixelSize)) + padding;
+    // Keep the display size in CSS so inactive layers still follow the card.
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+}
 
-    if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
-        canvas.width = targetWidth;
-        canvas.height = targetHeight;
-    } else {
-        context.clearRect(0, 0, targetWidth, targetHeight);
-    }
-
-    const [red = 100, green = 100, blue = 100] = channels;
+function renderPixelBorderShadow(context, timestamp, effectIndex, color) {
+    const { width, height } = context.canvas;
     const time = timestamp / 1000 + effectIndex * 0.43;
-    const cardLeft = shadowInsetCells;
-    const cardTop = shadowInsetCells;
-    const cardRight = cardLeft + cardWidth;
-    const cardBottom = cardTop + cardHeight;
+    const cardRight = width - shadowSpreadCells;
+    const cardBottom = height - shadowSpreadCells;
+    const firstCell = shadowInsetCells + 2;
+    const firstBottomRow = Math.ceil(cardBottom / 2) * 2;
+    context.clearRect(0, 0, width, height);
+    context.fillStyle = color;
 
-    for (let x = 0; x < targetWidth; x += 2) {
-        for (let y = 0; y < targetHeight; y += 2) {
-            const rightDistance = x - cardRight;
-            const bottomDistance = y - cardBottom;
-            const inRightBand = rightDistance >= 0
-                && rightDistance < shadowSpreadCells
-                && y >= cardTop + 2
-                && y < cardBottom + shadowSpreadCells;
-            const inBottomBand = bottomDistance >= 0
-                && bottomDistance < shadowSpreadCells
-                && x >= cardLeft + 2
-                && x < cardRight + shadowSpreadCells;
-
-            if (!inRightBand && !inBottomBand) {
-                continue;
-            }
-
+    // Skip the card interior. Only the rightmost columns need the full height.
+    for (let x = firstCell; x < width; x += 2) {
+        const inRightBand = x >= cardRight;
+        for (let y = inRightBand ? firstCell : firstBottomRow; y < height; y += 2) {
+            const inBottomBand = y >= cardBottom;
             const distance = Math.min(
-                inRightBand ? rightDistance : shadowSpreadCells,
-                inBottomBand ? bottomDistance : shadowSpreadCells
+                inRightBand ? x - cardRight : shadowSpreadCells,
+                inBottomBand ? y - cardBottom : shadowSpreadCells
             );
             const seed = x * 131 + y * 197 + effectIndex * 433;
             const slowNoise = pixelEffectSmoothNoise(time * 0.58, seed + 211);
             const fastNoise = pixelEffectSmoothNoise(time * 1.24, seed + 367);
-            const distanceFalloff = Math.pow(1 - distance / shadowSpreadCells, 1.35);
             const cornerBoost = inRightBand && inBottomBand ? 1.12 : 1;
             const brightness = Math.min(
                 0.5,
-                (0.4 + slowNoise * 0.17 - fastNoise * 0.5) * distanceFalloff * cornerBoost
+                (0.4 + slowNoise * 0.17 - fastNoise * 0.5) * shadowFalloff[distance] * cornerBoost
             );
-
-            if (brightness < 0.08) {
-                continue;
+            if (brightness >= 0.08) {
+                context.globalAlpha = Math.round(brightness / 0.02) * 0.02 / 5.5;
+                context.fillRect(x, y, 2, 2);
             }
-
-            const quantizedBrightness = Math.round(brightness / 0.02) * 0.02 / 5.5;
-            context.fillStyle = `rgba(${red}, ${green}, ${blue}, ${quantizedBrightness})`;
-            context.fillRect(x, y, 2, 2);
         }
     }
 }
 
+function initPixelLightEffects(item, kind, effectIndex) {
+    const isFun = kind === 'fun';
+    const lightCanvas = document.createElement('canvas');
+    const shadowCanvas = document.createElement('canvas');
+    const lightContext = lightCanvas.getContext('2d');
+    const shadowContext = shadowCanvas.getContext('2d');
+    if (!lightContext || !shadowContext) {
+        return;
+    }
+
+    lightCanvas.className = `${kind}-light-canvas`;
+    lightCanvas.width = lightCanvas.height = cornerLightSize;
+    lightCanvas.setAttribute('aria-hidden', 'true');
+    shadowCanvas.className = `${kind}-shadow-canvas`;
+    shadowCanvas.width = shadowCanvas.height = 1;
+    shadowCanvas.setAttribute('aria-hidden', 'true');
+    if (isFun) {
+        item.closest('.fun-item-shell')?.insertBefore(shadowCanvas, item);
+    } else {
+        item.prepend(shadowCanvas);
+    }
+    item.appendChild(lightCanvas);
+
+    let animationFrameId = null;
+    let lastUpdate = -Infinity;
+    let pointerInside = false;
+    let resizeObserver;
+    let sizeDirty = true;
+    let theme, lightColor, shadowColor;
+
+    const clearEffects = () => {
+        if (animationFrameId !== null) {
+            cancelAnimationFrame(animationFrameId);
+            animationFrameId = null;
+        }
+        resizeObserver?.disconnect();
+        lightContext.clearRect(0, 0, cornerLightSize, cornerLightSize);
+        shadowContext.clearRect(0, 0, shadowCanvas.width, shadowCanvas.height);
+    };
+
+    const render = (timestamp) => {
+        if (!lightColor || theme !== document.body.dataset.theme) {
+            theme = document.body.dataset.theme;
+            const style = getComputedStyle(item);
+            const readColor = (name, fallback) => {
+                const channels = style.getPropertyValue(name).match(/\d+(?:\.\d+)?/g)?.slice(0, 3);
+                return channels?.length === 3 ? `rgb(${channels.join(',')})` : fallback;
+            };
+            lightColor = readColor('--sunlight-rgb', 'rgb(255,254,242)');
+            shadowColor = isFun
+                ? readColor('--fun-ink-shadow', 'rgb(100,100,100)')
+                : readColor('--surface-shadow-rgb', 'rgb(184,230,211)');
+        }
+        if (sizeDirty || !resizeObserver) {
+            const rect = item.getBoundingClientRect();
+            if (!rect.width || !rect.height) {
+                clearEffects();
+                return;
+            }
+            resizePixelBorderShadow(shadowCanvas, rect);
+            sizeDirty = false;
+        }
+        renderPixelCornerLight(lightContext, timestamp, effectIndex, lightColor);
+        renderPixelBorderShadow(shadowContext, timestamp, effectIndex, shadowColor);
+    };
+
+    const animate = (timestamp) => {
+        if (!item.isConnected) {
+            clearEffects();
+            return;
+        }
+        animationFrameId = requestAnimationFrame(animate);
+        if (timestamp - lastUpdate >= 50) {
+            render(timestamp);
+            lastUpdate = timestamp;
+        }
+    };
+
+    const startEffects = () => {
+        if (animationFrameId !== null) {
+            return;
+        }
+        sizeDirty = true;
+        if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+            render(0);
+            return;
+        }
+        if ('ResizeObserver' in window) {
+            resizeObserver ??= new ResizeObserver(() => { sizeDirty = true; });
+            resizeObserver.observe(item);
+        }
+        lastUpdate = -Infinity;
+        animationFrameId = requestAnimationFrame(animate);
+    };
+
+    const stopIfInactive = () => {
+        if (!pointerInside && (isFun || !item.matches(':focus-within'))) {
+            clearEffects();
+        }
+    };
+    item.addEventListener('pointerenter', () => {
+        pointerInside = true;
+        startEffects();
+    });
+    item.addEventListener('pointerleave', () => {
+        pointerInside = false;
+        stopIfInactive();
+    });
+    if (!isFun) {
+        item.addEventListener('focusin', startEffects);
+        item.addEventListener('focusout', () => requestAnimationFrame(stopIfInactive));
+    }
+}
+
 function initFunLightEffects() {
-    const items = document.querySelectorAll('#fun .fun-item');
-    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const lightCanvasSize = 28;
-
-    items.forEach((item, itemIndex) => {
-        const shell = item.closest('.fun-item-shell');
-        const canvas = document.createElement('canvas');
-        const context = canvas.getContext('2d');
-        const shadowCanvas = document.createElement('canvas');
-        const shadowContext = shadowCanvas.getContext('2d');
-        canvas.className = 'fun-light-canvas';
-        canvas.width = lightCanvasSize;
-        canvas.height = lightCanvasSize;
-        canvas.setAttribute('aria-hidden', 'true');
-        shadowCanvas.className = 'fun-shadow-canvas';
-        shadowCanvas.width = 1;
-        shadowCanvas.height = 1;
-        shadowCanvas.setAttribute('aria-hidden', 'true');
-        shell?.insertBefore(shadowCanvas, item);
-        item.appendChild(canvas);
-
-        let animationFrameId = null;
-        let lastUpdate = 0;
-
-        const clearLight = () => {
-            if (animationFrameId) {
-                cancelAnimationFrame(animationFrameId);
-                animationFrameId = null;
-            }
-            context.clearRect(0, 0, lightCanvasSize, lightCanvasSize);
-            shadowContext.clearRect(0, 0, shadowCanvas.width, shadowCanvas.height);
-        };
-
-        const getSunlightChannels = () => {
-            const rgb = getComputedStyle(item)
-                .getPropertyValue('--sunlight-rgb')
-                .split(',')
-                .map((channel) => Number.parseInt(channel.trim(), 10));
-            return rgb.length === 3 ? rgb : [255, 254, 242];
-        };
-
-        const getColorChannels = (propertyName, fallback) => {
-            const channels = getComputedStyle(item)
-                .getPropertyValue(propertyName)
-                .match(/\d+(?:\.\d+)?/g)
-                ?.slice(0, 3)
-                .map(Number);
-            return channels?.length === 3 && channels.every(Number.isFinite)
-                ? channels
-                : fallback;
-        };
-
-        const renderLight = (timestamp) => {
-            renderPixelCornerLight(
-                context,
-                lightCanvasSize,
-                timestamp,
-                itemIndex,
-                getSunlightChannels()
-            );
-        };
-
-        const renderShadow = (timestamp) => {
-            renderPixelBorderShadow(
-                shadowCanvas,
-                shadowContext,
-                item.getBoundingClientRect(),
-                timestamp,
-                itemIndex,
-                getColorChannels('--fun-ink-shadow', [100, 100, 100])
-            );
-        };
-
-        const animateLight = (timestamp) => {
-            if (timestamp - lastUpdate >= 50) {
-                renderLight(timestamp);
-                renderShadow(timestamp);
-                lastUpdate = timestamp;
-            }
-            animationFrameId = requestAnimationFrame(animateLight);
-        };
-
-        item.addEventListener('pointerenter', () => {
-            if (animationFrameId) {
-                return;
-            }
-            if (reduceMotion) {
-                renderLight(0);
-                renderShadow(0);
-                return;
-            }
-            animationFrameId = requestAnimationFrame(animateLight);
-        });
-        item.addEventListener('pointerleave', clearLight);
+    document.querySelectorAll('#fun .fun-item').forEach((item, index) => {
+        initPixelLightEffects(item, 'fun', index);
     });
 }
 
@@ -501,122 +500,10 @@ function initHomeSurfaceEffects(root = document) {
         ...(root?.matches?.(surfaceSelector) ? [root] : []),
         ...(root?.querySelectorAll?.(surfaceSelector) ?? [])
     ];
-    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const lightCanvasSize = 28;
-
     surfaces.forEach((surface) => {
-        if (surface.querySelector(':scope > .surface-light-canvas')) {
-            return;
+        if (!surface.querySelector(':scope > .surface-light-canvas')) {
+            initPixelLightEffects(surface, 'surface', surfaceEffectSequence++);
         }
-
-        const surfaceIndex = surfaceEffectSequence++;
-
-        const lightCanvas = document.createElement('canvas');
-        const lightContext = lightCanvas.getContext('2d');
-        const shadowCanvas = document.createElement('canvas');
-        const shadowContext = shadowCanvas.getContext('2d');
-        lightCanvas.className = 'surface-light-canvas';
-        lightCanvas.width = lightCanvasSize;
-        lightCanvas.height = lightCanvasSize;
-        lightCanvas.setAttribute('aria-hidden', 'true');
-        shadowCanvas.className = 'surface-shadow-canvas';
-        shadowCanvas.width = 1;
-        shadowCanvas.height = 1;
-        shadowCanvas.setAttribute('aria-hidden', 'true');
-        surface.prepend(shadowCanvas);
-        surface.appendChild(lightCanvas);
-
-        let animationFrameId = null;
-        let lastUpdate = 0;
-        let pointerInside = false;
-
-        const getChannels = (propertyName, fallback) => {
-            const channels = getComputedStyle(surface)
-                .getPropertyValue(propertyName)
-                .match(/\d+(?:\.\d+)?/g)
-                ?.slice(0, 3)
-                .map(Number);
-            return channels?.length === 3 && channels.every(Number.isFinite)
-                ? channels
-                : fallback;
-        };
-
-        const clearEffects = () => {
-            if (animationFrameId) {
-                cancelAnimationFrame(animationFrameId);
-                animationFrameId = null;
-            }
-            lightContext.clearRect(0, 0, lightCanvasSize, lightCanvasSize);
-            shadowContext.clearRect(0, 0, shadowCanvas.width, shadowCanvas.height);
-        };
-
-        const renderLight = (timestamp) => {
-            renderPixelCornerLight(
-                lightContext,
-                lightCanvasSize,
-                timestamp,
-                surfaceIndex,
-                getChannels('--sunlight-rgb', [255, 254, 242])
-            );
-        };
-
-        const renderShadow = (timestamp) => {
-            renderPixelBorderShadow(
-                shadowCanvas,
-                shadowContext,
-                surface.getBoundingClientRect(),
-                timestamp,
-                surfaceIndex,
-                getChannels('--surface-shadow-rgb', [184, 230, 211])
-            );
-        };
-
-        const renderEffects = (timestamp) => {
-            renderLight(timestamp);
-            renderShadow(timestamp);
-        };
-
-        const animateEffects = (timestamp) => {
-            if (!surface.isConnected) {
-                clearEffects();
-                return;
-            }
-            if (timestamp - lastUpdate >= 50) {
-                renderEffects(timestamp);
-                lastUpdate = timestamp;
-            }
-            animationFrameId = requestAnimationFrame(animateEffects);
-        };
-
-        const startEffects = () => {
-            if (animationFrameId) {
-                return;
-            }
-            if (reduceMotion) {
-                renderEffects(0);
-                return;
-            }
-            animationFrameId = requestAnimationFrame(animateEffects);
-        };
-
-        const stopEffectsIfInactive = () => {
-            if (!pointerInside && !surface.matches(':focus-within')) {
-                clearEffects();
-            }
-        };
-
-        surface.addEventListener('pointerenter', () => {
-            pointerInside = true;
-            startEffects();
-        });
-        surface.addEventListener('pointerleave', () => {
-            pointerInside = false;
-            stopEffectsIfInactive();
-        });
-        surface.addEventListener('focusin', startEffects);
-        surface.addEventListener('focusout', () => {
-            requestAnimationFrame(stopEffectsIfInactive);
-        });
     });
 }
 
@@ -829,8 +716,10 @@ function initTopbarCollapse() {
 
     const updateTopbarState = () => {
         ticking = false;
-        const shouldCompact = window.innerWidth > 720 && window.scrollY > 144;
-        const shouldCollapse = window.innerWidth > 720 && window.scrollY > 320;
+        const sticky = window.innerWidth > 720;
+        const shouldCompact = sticky && window.scrollY > 144;
+        const shouldCollapse = sticky && window.scrollY > 320;
+        topbar.classList.toggle('is-scrolled', sticky && window.scrollY > 0 && !shouldCollapse);
         topbar.classList.toggle('is-compact', shouldCompact);
         topbar.classList.toggle('is-collapsed', shouldCollapse);
     };
@@ -869,6 +758,7 @@ function initThemeSwitcher() {
     }
 
     const themeIcon = themeBtn.querySelector('.theme-icon use');
+    let themeIconTimer;
     const body = document.body;
     const christmasEffects = typeof window.createChristmasEffectsManager === 'function'
         ? window.createChristmasEffectsManager()
@@ -903,11 +793,13 @@ function initThemeSwitcher() {
         body.setAttribute('data-theme', 'christmas');
         if (themeIcon) {
             themeIcon.setAttribute('href', '#px-tree');
+            themeIcon.style.opacity = '1';
         }
         themeBtn.title = 'Merry Christmas! 🎄';
         christmasEffects?.start();
     }
     function applyTheme(theme) {
+        clearTimeout(themeIconTimer);
         if (theme === 'christmas') {
             applyChristmasTheme();
             return;
@@ -932,7 +824,7 @@ function initThemeSwitcher() {
         if (themeIcon) {
             themeIcon.style.transition = 'opacity 0.3s ease';
             themeIcon.style.opacity = '0';
-            setTimeout(() => {
+            themeIconTimer = setTimeout(() => {
                 const iconHref = theme === 'light'
                     ? '#px-sun'
                     : theme === 'halloween'
@@ -970,48 +862,10 @@ function initThemeSwitcher() {
         currentTheme = currentTheme === 'light' ? 'dark' : 'light';
         applyTheme(currentTheme);
 
-        // Add a little sparkle effect
-        createSparkleEffect(themeBtn);
+        const rect = themeBtn.getBoundingClientRect();
+        clickParticles.emit(rect.left + rect.width / 2, rect.top + rect.height / 2, 'theme');
     });
 
-    // Create pixel particle effect when switching themes
-    function createSparkleEffect(element) {
-        const rect = element.getBoundingClientRect();
-        const particleCount = 8;
-
-        for (let i = 0; i < particleCount; i++) {
-            const particle = document.createElement('div');
-            particle.style.position = 'fixed';
-            particle.style.left = rect.left + rect.width / 2 + 'px';
-            particle.style.top = rect.top + rect.height / 2 + 'px';
-            particle.style.width = '4px';
-            particle.style.height = '4px';
-            particle.style.background = 'var(--secondary)';
-            particle.style.pointerEvents = 'none';
-            particle.style.zIndex = '9999';
-            particle.style.transition = 'all 1s ease-out';
-            particle.style.opacity = '1';
-            particle.style.borderRadius = '0'; // Keep it square/pixel-like
-
-            document.body.appendChild(particle);
-
-            // Animate pixels with different directions
-            setTimeout(() => {
-                const angle = (i / particleCount) * 2 * Math.PI;
-                const distance = 60 + Math.random() * 30;
-                particle.style.transform = `translate(${Math.cos(angle) * distance}px, ${Math.sin(angle) * distance}px)`;
-                particle.style.opacity = '0';
-                particle.style.width = '2px';
-                particle.style.height = '2px';
-            }, 10);
-
-            // Remove particle
-            setTimeout(() => {
-                particle.remove();
-            }, 1000);
-        }
-    }
-    
     // Initialize theme
     applyTheme(currentTheme);
 }

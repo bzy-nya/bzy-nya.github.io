@@ -735,7 +735,11 @@
 #fun .fun-icon {
     width: 48px;
     height: 48px;
-    opacity: 1;
+}
+
+/* Keep each icon's hue at a consistent lightness on the pink cards. */
+body:not([data-theme]) #fun .fun-icon {
+    color: oklch(from var(--fun-ink-shadow) 64% 0.19 h / 1);
 }
 
 #fun .fun-title {

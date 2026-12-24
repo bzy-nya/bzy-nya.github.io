@@ -1,49 +1,43 @@
-[data-theme="christmas"] .section,
-[data-theme="christmas"] .card {
-    animation: fireLightGlow 4s ease-in-out infinite;
+/* Keep the blurred shadow static and pulse its opacity on a separate layer. */
+[data-theme="christmas"] :is(.section, .card)::before {
+    inset: -1px;
+    width: auto;
+    height: auto;
+    clip-path: none;
+    background: none;
+    box-shadow: 0 0 20px rgba(230, 57, 70, 0.6), 0 0 40px rgba(244, 162, 97, 0.34);
+    opacity: 0.42;
+    animation: fireLightGlow 4s ease-in-out infinite alternate;
 }
 
-[data-theme="christmas"] .section:hover,
-[data-theme="christmas"] .card:hover {
-    box-shadow: 0 0 25px rgba(230, 57, 70, 0.5), 0 0 40px rgba(244, 162, 97, 0.3), 0 4px 16px var(--shadow);
-    animation: fireLightGlowIntense 2s ease-in-out infinite;
-}
-
-[data-theme="christmas"] .nav-btn,
-[data-theme="christmas"] .social-btn {
-    animation: fireLightGlow 3s ease-in-out infinite;
-}
-
-[data-theme="christmas"] .nav-btn:hover,
-[data-theme="christmas"] .nav-btn.active {
-    box-shadow: 0 0 18px rgba(244, 162, 97, 0.7), 0 0 30px rgba(230, 57, 70, 0.3);
-    animation: fireLightGlowIntense 1.5s ease-in-out infinite;
-}
-
-[data-theme="christmas"] .social-btn:hover {
-    box-shadow: 0 0 15px rgba(230, 57, 70, 0.6), 0 0 25px rgba(244, 162, 97, 0.4);
+[data-theme="christmas"] :is(.section, .card):hover::before {
+    animation-duration: 2s;
+    --glow-min: 0.7;
+    --glow-max: 1;
 }
 
 @keyframes fireLightGlow {
-    0%,
-    100% {
-        box-shadow: 0 0 8px rgba(244, 162, 97, 0.2), 0 2px 8px var(--shadow);
-    }
-
-    50% {
-        box-shadow: 0 0 15px rgba(230, 57, 70, 0.3), 0 0 20px rgba(244, 162, 97, 0.2), 0 2px 8px var(--shadow);
-    }
+    from { opacity: var(--glow-min, 0.26); }
+    to { opacity: var(--glow-max, 0.52); }
 }
 
-@keyframes fireLightGlowIntense {
-    0%,
-    100% {
-        box-shadow: 0 0 20px rgba(230, 57, 70, 0.5), 0 0 35px rgba(244, 162, 97, 0.3);
-    }
-
-    50% {
-        box-shadow: 0 0 30px rgba(230, 57, 70, 0.6), 0 0 50px rgba(244, 162, 97, 0.4);
-    }
+/* Both pixel corners share the other pseudo-element. */
+[data-theme="christmas"] :is(.section, .card)::after,
+.christmas-message::after {
+    content: '';
+    position: absolute;
+    pointer-events: none;
+    inset: -3px;
+    width: auto;
+    height: auto;
+    clip-path: none;
+    --corner: linear-gradient(var(--secondary) 0 0);
+    background:
+        var(--corner) top left / 12px 4px,
+        var(--corner) top left / 4px 12px,
+        var(--corner) bottom right / 12px 4px,
+        var(--corner) bottom right / 4px 12px;
+    background-repeat: no-repeat;
 }
 
 .bg-layer {
@@ -113,7 +107,8 @@
     }
 }
 
-[data-theme="christmas"] .bg-grid {
+[data-theme="christmas"] .bg-grid,
+.christmas-message {
     background-image:
         repeating-linear-gradient(0deg, rgba(244, 162, 97, 0.1) 0, rgba(244, 162, 97, 0.1) 1px, transparent 1px, transparent var(--px)),
         repeating-linear-gradient(90deg, rgba(230, 57, 70, 0.08) 0, rgba(230, 57, 70, 0.08) 1px, transparent 1px, transparent var(--px));
@@ -124,225 +119,127 @@
     inset: 0;
     pointer-events: none;
     z-index: 1;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
     mix-blend-mode: screen;
 }
 
-[data-theme="christmas"] .cat-1,
-[data-theme="christmas"] .cat-2,
-[data-theme="christmas"] .cat-3,
-[data-theme="christmas"] .cat-4 {
-    opacity: 0.12;
+.holiday-bg,
+.santa-hat {
+    display: none;
+    pointer-events: none;
 }
 
-[data-theme="christmas"] .cat-1 {
-    animation: snowfallFloat1 12s ease-in-out infinite;
+[data-theme="christmas"] .holiday-bg {
+    display: block;
+    position: absolute;
+    width: 64px;
+    height: 64px;
+}
+
+[data-theme="christmas"] .bg-layer {
+    --edge: clamp(2%, 25vw - 320px, 10%);
+}
+
+[data-theme="christmas"] :is(.cat-bg, .holiday-bg) {
+    opacity: 0.14;
+    animation: ornamentFloat var(--period, 12s) ease-in-out infinite alternate;
+}
+
+/* Snowflakes can spin freely. Keep the hanging decorations mostly upright. */
+[data-theme="christmas"] .cat-1,
+[data-theme="christmas"] .ice-crystal {
+    left: var(--edge);
+    animation: crystalSpin 24s linear infinite;
+}
+
+[data-theme="christmas"] .ice-crystal {
+    bottom: 14%;
+    left: calc(var(--edge) + 2%);
+    animation-duration: 30s;
+    animation-direction: reverse;
+    opacity: 0.1;
 }
 
 [data-theme="christmas"] .cat-2 {
-    animation: snowfallFloat2 14s ease-in-out infinite 1s;
+    right: var(--edge);
+    top: 40%;
+    transform-origin: 50% 12%;
+    --tilt: 18deg;
+    --period: 4s;
 }
 
 [data-theme="christmas"] .cat-3 {
-    animation: snowfallFloat3 16s ease-in-out infinite 2s;
+    left: calc(var(--edge) + 2%);
+    --tilt: 12deg;
+    --period: 7s;
 }
 
 [data-theme="christmas"] .cat-4 {
-    animation: snowfallFloat4 13s ease-in-out infinite 3s;
+    right: calc(var(--edge) + 1%);
+    --tilt: 7deg;
+    --period: 9s;
 }
 
-@keyframes snowfallFloat1 {
-    0%,
-    100% {
-        transform: translate(0, 0) rotate(0deg);
-    }
-
-    25% {
-        transform: translate(-15px, -20px) rotate(90deg);
-    }
-
-    50% {
-        transform: translate(10px, -30px) rotate(180deg);
-    }
-
-    75% {
-        transform: translate(-8px, -15px) rotate(270deg);
-    }
+[data-theme="christmas"] .candy-cane {
+    top: 14%;
+    right: calc(var(--edge) + 2%);
+    color: var(--text);
+    rotate: 24deg;
+    --tilt: 9deg;
+    --period: 6s;
 }
 
-@keyframes snowfallFloat2 {
-    0%,
-    100% {
-        transform: translate(0, 0) rotate(0deg);
-    }
-
-    25% {
-        transform: translate(12px, -25px) rotate(-90deg);
-    }
-
-    50% {
-        transform: translate(-10px, -35px) rotate(-180deg);
-    }
-
-    75% {
-        transform: translate(15px, -20px) rotate(-270deg);
+@media (max-width: 980px) {
+    [data-theme="christmas"] :is(.cat-bg, .holiday-bg) {
+        width: 56px;
+        height: 56px;
+        opacity: 0.1;
     }
 }
 
-@keyframes snowfallFloat3 {
-    0%,
-    100% {
-        transform: translate(0, 0) rotate(0deg);
-    }
-
-    25% {
-        transform: translate(-18px, -18px) rotate(120deg);
-    }
-
-    50% {
-        transform: translate(8px, -28px) rotate(240deg);
-    }
-
-    75% {
-        transform: translate(-12px, -22px) rotate(360deg);
-    }
+@keyframes ornamentFloat {
+    from { transform: translateY(4px) rotate(calc(-1 * var(--tilt))); }
+    to { transform: translateY(-14px) rotate(var(--tilt)); }
 }
 
-@keyframes snowfallFloat4 {
-    0%,
-    100% {
-        transform: translate(0, 0) rotate(0deg);
-    }
-
-    25% {
-        transform: translate(10px, -22px) rotate(-120deg);
-    }
-
-    50% {
-        transform: translate(-15px, -32px) rotate(-240deg);
-    }
-
-    75% {
-        transform: translate(18px, -18px) rotate(-360deg);
-    }
+@keyframes crystalSpin {
+    0% { transform: translateY(0) rotate(0deg); }
+    50% { transform: translateY(-20px) rotate(180deg); }
+    100% { transform: translateY(0) rotate(360deg); }
 }
 
-[data-theme="christmas"] .section::before,
-[data-theme="christmas"] .section::after,
-[data-theme="christmas"] .card::before,
-[data-theme="christmas"] .card::after {
-    background: var(--secondary);
-    box-shadow: 0 0 8px rgba(230, 57, 70, 0.6);
+[data-theme="christmas"] .brand .icon {
+    overflow: visible;
+}
+
+[data-theme="christmas"] .santa-hat {
+    display: block;
 }
 
 [data-theme="christmas"] .avatar {
     position: relative;
 }
 
-[data-theme="christmas"] .avatar::before {
-    content: '';
+/* Center the brim over the hair, leaving room for the pompom on the right. */
+[data-theme="christmas"] .avatar .santa-hat {
     position: absolute;
-    top: -12px;
-    right: 8px;
-    width: 36px;
+    width: 48px;
     height: 36px;
-    background: var(--secondary);
-    clip-path: polygon(50% 0%, 5% 70%, 15% 70%, 15% 80%, 5% 80%, 0% 100%, 100% 100%, 95% 80%, 85% 80%, 85% 70%, 95% 70%);
-    pointer-events: none;
-    z-index: 10;
-    filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.4));
-    animation: hatBounce 2s ease-in-out infinite;
+    top: -18px;
+    left: calc(50% - 13px);
+    z-index: 1;
+    filter: drop-shadow(0 2px 0 rgba(68, 20, 20, 0.24));
 }
 
-[data-theme="christmas"] .avatar::after {
-    content: '';
-    position: absolute;
-    top: -16px;
-    right: 22px;
-    width: 14px;
-    height: 14px;
-    background: var(--text);
-    border-radius: 50%;
-    pointer-events: none;
-    z-index: 11;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3), inset 0 1px 3px rgba(255, 255, 255, 0.6);
-    animation: hatBounce 2s ease-in-out infinite;
-}
-
-[data-theme="christmas"] .brand .icon {
-    position: relative;
-}
-
-[data-theme="christmas"] .brand .icon::before {
-    content: '';
-    position: absolute;
-    top: -6px;
-    right: -4px;
-    width: 20px;
-    height: 20px;
-    background: var(--secondary);
-    clip-path: polygon(50% 0%, 10% 70%, 20% 70%, 20% 80%, 10% 80%, 5% 100%, 95% 100%, 90% 80%, 80% 80%, 80% 70%, 90% 70%);
-    pointer-events: none;
-    z-index: 10;
-    filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.3));
-}
-
-[data-theme="christmas"] .brand .icon::after {
-    content: '';
-    position: absolute;
-    top: 8px;
-    right: 2px;
-    width: 8px;
-    height: 8px;
-    background: var(--text);
-    border-radius: 50%;
-    pointer-events: none;
-    z-index: 11;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), inset 0 1px 2px rgba(255, 255, 255, 0.5);
-}
-
-@keyframes hatBounce {
-    0%,
-    100% {
-        transform: translateY(0) scale(1);
+@media (max-width: 600px) {
+    [data-theme="christmas"] .avatar .santa-hat {
+        top: -12px;
+        left: calc(50% - 10px);
+        width: 40px;
+        height: 30px;
     }
-
-    50% {
-        transform: translateY(-3px) scale(1.05);
-    }
-}
-
-[data-theme="christmas"] .bg-layer::before {
-    content: '';
-    position: fixed;
-    top: 10%;
-    right: 10%;
-    width: 80px;
-    height: 80px;
-    background: currentColor;
-    color: var(--secondary);
-    opacity: 0.15;
-    pointer-events: none;
-    mask-image: url('data:image/svg+xml,<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><rect x="7" y="6" width="2" height="10"/><rect x="2" y="6" width="12" height="2"/><rect x="4" y="12" width="8" height="1"/><rect x="7" y="13" width="2" height="2"/></svg>');
-    mask-size: contain;
-    mask-repeat: no-repeat;
-    animation: gentleFloat 8s ease-in-out infinite;
-}
-
-[data-theme="christmas"] .bg-layer::after {
-    content: '';
-    position: fixed;
-    bottom: 15%;
-    left: 8%;
-    width: 60px;
-    height: 60px;
-    background: currentColor;
-    color: var(--accent);
-    opacity: 0.12;
-    pointer-events: none;
-    mask-image: url('data:image/svg+xml,<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><rect x="3" y="2" width="3" height="2"/><rect x="10" y="2" width="3" height="2"/><rect x="6" y="1" width="4" height="1"/><rect x="7" y="2" width="2" height="2"/><rect x="7" y="4" width="2" height="10"/><rect x="2" y="6" width="12" height="2"/><rect x="3" y="8" width="10" height="5"/></svg>');
-    mask-size: contain;
-    mask-repeat: no-repeat;
-    animation: gentleFloat 10s ease-in-out infinite 2s;
 }
 
 .christmas-snowflake {
@@ -369,33 +266,51 @@
     }
 }
 
-.christmas-sparkle {
+.click-particles {
     position: fixed;
-    width: 8px;
-    height: 8px;
-    background: var(--accent);
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
     pointer-events: none;
     z-index: 9999;
-    box-shadow: 0 0 10px var(--accent), 0 0 20px var(--secondary);
-    animation: sparkleExplosion 0.8s ease-out forwards;
 }
 
 .christmas-message {
     position: fixed;
-    top: 20px;
+    top: 14px;
     left: 50%;
     transform: translateX(-50%);
-    background: var(--bg);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: max-content;
+    max-width: calc(100vw - 32px);
+    padding: 12px 16px;
+    background-color: var(--primary);
     color: var(--text);
-    padding: 16px 24px;
-    border: 2px solid var(--secondary);
-    border-radius: 8px;
-    font-family: 'Berkeley Mono', monospace;
-    font-size: 14px;
-    box-shadow: 0 0 20px rgba(230, 57, 70, 0.5), 0 4px 16px rgba(0, 0, 0, 0.3);
+    border: 1px solid var(--line-soft);
+    font: 10px/1.6 var(--font-pixel);
+    text-align: center;
+    box-shadow: inset 0 0 0 1px var(--card-bg), 3px 3px 0 var(--accent-shadow);
     z-index: 10000;
     pointer-events: none;
     animation: messageSlide 4s ease-out forwards;
+}
+
+.christmas-message svg {
+    color: var(--accent);
+    flex: none;
+}
+
+@media (max-width: 1080px) {
+    .christmas-message {
+        top: auto;
+        bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+        padding: 12px;
+        gap: 8px;
+        font-size: 9px;
+    }
 }
 
 @keyframes messageSlide {
@@ -413,18 +328,6 @@
     100% {
         opacity: 0;
         transform: translateX(-50%) translateY(-20px);
-    }
-}
-
-@keyframes sparkleExplosion {
-    0% {
-        transform: scale(1) translate(0, 0);
-        opacity: 1;
-    }
-
-    100% {
-        transform: scale(0) translate(var(--tx), var(--ty));
-        opacity: 0;
     }
 }
 
@@ -472,11 +375,6 @@
     }
 }
 
-[data-theme="christmas"] .home-surface .social-btn,
-[data-theme="christmas"] .home-surface .social-btn:hover {
-    animation: none;
-}
-
 [data-theme="christmas"] .home-surface:hover,
 [data-theme="christmas"] .home-surface:focus-within {
     box-shadow: inset 0 0 0 1px var(--line-soft);
@@ -488,18 +386,13 @@
     box-shadow: inset 0 0 0 1px var(--line-soft);
 }
 
-[data-theme="christmas"] .nav-btn,
-[data-theme="christmas"] .nav-btn:hover,
-[data-theme="christmas"] .nav-btn.active {
-    animation: none;
-}
-
-[data-theme="christmas"] .nav-btn:hover,
-[data-theme="christmas"] .nav-btn.active {
-    box-shadow: inset 0 0 0 1px var(--line-soft);
-}
-
 @media (prefers-reduced-motion: reduce) {
+    .cat-bg,
+    [data-theme="christmas"] :is(.cat-bg, .holiday-bg),
+    [data-theme="christmas"] :is(.card, .section)::before {
+        animation: none;
+    }
+
     .component,
     .stagger-reveal,
     .home-surface,

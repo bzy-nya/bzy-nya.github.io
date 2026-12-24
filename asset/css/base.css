@@ -84,7 +84,7 @@
     --sunlight: rgba(244, 162, 97, 0.14);
     --sunlight-strong: rgba(255, 190, 120, 0.3);
     --sunlight-rgb: 255, 218, 164;
-    --topbar-bg: rgba(45, 27, 27, 0.66);
+    --topbar-bg: rgba(45, 27, 27, 0.36);
     --accent-shadow: rgba(244, 162, 97, 0.25);
 }
 

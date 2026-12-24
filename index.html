@@ -86,13 +86,18 @@
         <svg class="cat-bg cat-2 icon large" aria-hidden="true"><use href="#px-cat"/></svg>
         <svg class="cat-bg cat-3 icon large" aria-hidden="true"><use href="#px-cat"/></svg>
         <svg class="cat-bg cat-4 icon large" aria-hidden="true"><use href="#px-cat"/></svg>
+        <svg class="holiday-bg candy-cane" aria-hidden="true"><use href="#px-candy"/></svg>
+        <svg class="holiday-bg ice-crystal" aria-hidden="true"><use href="#px-snowflake"/></svg>
     </div>
 
     <!-- Top navigation -->
     <header class="topbar component" id="topbar" style="display: none;">
         <div class="topbar-inner">
             <a class="brand" href="." aria-label="home">
-                <svg class="icon" aria-hidden="true"><use href="#px-cat"/></svg>
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <use href="#px-cat"/>
+                    <use class="santa-hat" href="#px-santa-hat" x="6" y="-6" width="16" height="12"/>
+                </svg>
                 <span class="brand-title">Cirno Nya</span>
             </a>
             <nav class="nav">
@@ -113,6 +118,7 @@
         <aside class="sidebar component" id="sidebar" style="display: none;">
             <section class="card component home-surface surface-profile" id="profile-card" style="display: none;">
                 <div class="avatar" title="avatar">
+                    <svg class="santa-hat" aria-hidden="true"><use href="#px-santa-hat"/></svg>
                     <img id="avatar-face" src="asset/image/头像.jpeg" alt="User Avatar" style="width: 100%; height: 100%; object-fit: cover;">
                 </div>
                 <div class="profile-copy">
@@ -314,6 +320,7 @@
     <!-- Scripts -->
     <script src="asset/js/router.js"></script>
     <script src="blogs/blog.js"></script>    
+    <script src="asset/js/particles.js"></script>
     <script src="asset/js/christmas.js"></script>
     <script src="asset/js/main.js"></script>
 
