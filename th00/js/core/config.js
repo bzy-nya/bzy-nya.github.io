@@ -17,6 +17,7 @@ export const TH00_ASSET_PATHS = Object.freeze({
     })
 });
 
+export const TH00_DEFAULT_MODE = 9;
 export const TH00_MODE_MAP = Object.freeze({
     1: 'AimedRandomMix',
     2: 'Random',
@@ -25,7 +26,8 @@ export const TH00_MODE_MAP = Object.freeze({
     5: 'Wave',
     6: 'Gravity',
     7: 'Snowy',
-    8: 'Dream'
+    8: 'Dream',
+    9: 'AstralCampaign'
 });
 
 export const TH00_INPUT_STATE = {

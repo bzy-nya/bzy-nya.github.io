@@ -59,21 +59,50 @@ function createBackgroundShader() {
         #define NAVY vec3(0.027, 0.231, 0.298)
         #define PINK vec3(1.000, 0.220, 0.880)
         #define CYAN vec3(0.100, 0.900, 1.000)
+        #define VIOLET vec3(0.560, 0.180, 1.000)
+        #define SUN_GOLD vec3(1.000, 0.840, 0.340)
+        #define SUN_CORAL vec3(1.000, 0.320, 0.440)
+        #define SUN_MAGENTA vec3(0.860, 0.100, 0.620)
         #define DAY_FOG vec3(0.925, 0.935, 0.945)
-        #define NIGHT_FOG vec3(0.012, 0.014, 0.050)
+        #define NIGHT_FOG vec3(0.055, 0.014, 0.110)
 
         float hash(vec2 p) {
             return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+        }
+
+        float hash3(vec3 p) {
+            return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453123);
+        }
+
+        float valueNoise3D(vec3 p) {
+            vec3 i = floor(p);
+            vec3 f = fract(p);
+            vec3 u = f * f * (3.0 - 2.0 * f);
+            float n000 = hash3(i + vec3(0.0, 0.0, 0.0));
+            float n100 = hash3(i + vec3(1.0, 0.0, 0.0));
+            float n010 = hash3(i + vec3(0.0, 1.0, 0.0));
+            float n110 = hash3(i + vec3(1.0, 1.0, 0.0));
+            float n001 = hash3(i + vec3(0.0, 0.0, 1.0));
+            float n101 = hash3(i + vec3(1.0, 0.0, 1.0));
+            float n011 = hash3(i + vec3(0.0, 1.0, 1.0));
+            float n111 = hash3(i + vec3(1.0, 1.0, 1.0));
+            float nx00 = mix(n000, n100, u.x);
+            float nx10 = mix(n010, n110, u.x);
+            float nx01 = mix(n001, n101, u.x);
+            float nx11 = mix(n011, n111, u.x);
+            float nxy0 = mix(nx00, nx10, u.y);
+            float nxy1 = mix(nx01, nx11, u.y);
+            return mix(nxy0, nxy1, u.z);
         }
 
         float line(float v, float width) {
             return 1.0 - smoothstep(0.0, width, abs(v));
         }
 
-        float boxMask2D(vec2 p, vec2 center, vec2 halfSize, float blur) {
+        float boxMask2D(vec2 p, vec2 center, vec2 halfSize, vec2 blur) {
             vec2 d = abs(p - center) - halfSize;
-            float dist = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
-            return 1.0 - smoothstep(0.0, blur, dist);
+            vec2 mask = 1.0 - smoothstep(vec2(0.0), blur, d);
+            return mask.x * mask.y;
         }
 
         vec3 paletteAccent(float value) {
@@ -90,111 +119,270 @@ function createBackgroundShader() {
         }
 
         vec3 dayCircuitColor(float lane) {
-            if (lane < 0.5) return boostedAccent(RED);
-            if (lane < 1.5) return boostedAccent(YELLOW);
-            if (lane < 2.5) return boostedAccent(GREEN);
-            return boostedAccent(BLUE);
+            if (lane < 0.5) return vec3(0.98, 0.19, 0.41);
+            if (lane < 1.5) return vec3(0.99, 0.68, 0.06);
+            if (lane < 2.5) return vec3(0.00, 0.80, 0.56);
+            return vec3(0.04, 0.58, 0.90);
         }
 
-        float circuitPathCoord(float index, float lane, float column) {
-            float wave = sin(index * 1.37 + lane * 2.11 + column * 0.53) + sin(index * 0.63 + lane * 3.73 + column * 1.17);
-            float slot = clamp(floor(wave * 1.08 + 2.0), 0.0, 3.0);
-            return column * 4.0 + 0.48 + slot * 0.92 + lane * 0.07;
+        vec3 dayLaneOffset(float lane) {
+            if (lane < 0.5) return vec3(0.17, 0.19, 0.13);
+            if (lane < 1.5) return vec3(0.41, 0.41, 0.39);
+            if (lane < 2.5) return vec3(0.67, 0.63, 0.61);
+            return vec3(0.89, 0.85, 0.87);
         }
 
-        void sampleDayCircuitProjection(
-            vec2 uv,
-            float projectionWeight,
+        vec3 dayLaneSeed(float lane) {
+            return vec3(lane * 19.37 + 3.1, lane * 31.73 + 7.4, lane * 47.19 + 11.8);
+        }
+
+        vec3 faceToGrid3D(vec2 uv, float w, vec3 normal) {
+            if (abs(normal.y) > 0.5) return vec3(uv.x, w, uv.y);
+            if (abs(normal.z) > 0.5) return vec3(uv.x, uv.y, w);
+            return vec3(w, uv.y, uv.x);
+        }
+
+        vec3 gridToFaceUV(vec3 q, vec3 normal) {
+            if (abs(normal.y) > 0.5) return vec3(q.x, q.z, q.y);
+            if (abs(normal.z) > 0.5) return vec3(q.x, q.y, q.z);
+            return vec3(q.z, q.y, q.x);
+        }
+
+        bool isCircuitVoxelInside(vec3 cell, vec3 seed) {
+            // Smooth 3D occupancy field evaluated at integer 3D voxel centers:
+            // its boundary surface slices every ground, wall, and roof plane into
+            // continuous orthogonal polylines that meet identically across all edges.
+            float n = valueNoise3D(cell * 0.41 + seed);
+            return n > 0.565;
+        }
+
+        bool isCircuitPlaquetteActive(vec3 mid, vec3 seed) {
+            // Lower-frequency 3D gate evaluated at the 3D plaquette midpoint creates
+            // long continuous open polylines with clean head/tail endpoints while
+            // remaining strictly identical on both sides of any box edge.
+            float g = valueNoise3D(mid * 0.20 + seed + vec3(53.7, 29.3, 81.1));
+            return g > 0.395;
+        }
+
+        struct LaneSliceInfo {
+            vec3 accent;
+            float hasH;
+            float hasV;
+            float hY;
+            float vX;
+            vec2 hRange;
+            vec2 vRange;
+        };
+
+        LaneSliceInfo sampleDayCircuitLane(
+            vec3 p,
+            vec3 normal,
+            float lane,
+            float gridScale,
+            vec2 lineHalfUV,
+            vec2 nodeOuterUV,
+            vec2 nodeInnerUV,
+            vec2 blurUV,
             inout float routeMask,
             inout float nodeOuterMask,
             inout float nodeInnerMask,
             inout vec3 routeAccent,
             inout vec3 nodeAccent
         ) {
-            float lineHalf = 0.0050;
-            float lineBlur = 0.0080;
-            float nodeOuter = 0.026;
-            float nodeInner = 0.014;
+            LaneSliceInfo info;
+            info.accent = dayCircuitColor(lane);
+            info.hasH = 0.0;
+            info.hasV = 0.0;
+            info.hY = 0.0;
+            info.vX = 0.0;
+            info.hRange = vec2(0.0);
+            info.vRange = vec2(0.0);
 
-            for (int laneIndex = 0; laneIndex < 4; laneIndex++) {
-                float lane = float(laneIndex);
-                vec2 gridScale = vec2(0.46 + lane * 0.028, 0.38 + lane * 0.024);
-                vec2 offset = vec2(hash(vec2(lane, 31.0)), hash(vec2(lane, 47.0))) * 8.0;
-                vec2 g = uv * gridScale + offset;
-                vec3 accent = dayCircuitColor(lane);
-                float cell = floor(g.y);
-                float columnBase = floor(g.x / 4.0);
+            vec3 offset = dayLaneOffset(lane);
+            vec3 seed = dayLaneSeed(lane);
+            vec3 q = p * gridScale + offset;
+            vec3 faceCoord = gridToFaceUV(q, normal);
+            vec2 uv = faceCoord.xy;
+            float kSlice = floor(faceCoord.z);
 
-                for (int columnIndex = 0; columnIndex < 2; columnIndex++) {
-                    float column = columnBase + float(columnIndex) - 1.0;
-                    for (int i = 0; i < 4; i++) {
-                        float y0 = cell + float(i) - 2.0;
-                        float y1 = y0 + 1.0;
-                        float x0 = circuitPathCoord(y0, lane, column);
-                        float x1 = circuitPathCoord(y1, lane, column);
-                        float midX = 0.5 * (x0 + x1);
-                        float midY = 0.5 * (y0 + y1);
-                        float halfX = 0.5 * abs(x1 - x0) + nodeOuter * 0.92;
+            float nu = floor(uv.x + 0.5);
+            float nv = floor(uv.y + 0.5);
+            vec2 d = uv - vec2(nu, nv);
 
-                        float vertical = boxMask2D(g, vec2(x0, midY), vec2(lineHalf, 0.5 + nodeOuter * 0.92), lineBlur);
-                        float horizontal = boxMask2D(g, vec2(midX, y1), vec2(halfX, lineHalf), lineBlur);
-                        float outerA = boxMask2D(g, vec2(x0, y0), vec2(nodeOuter), lineBlur);
-                        float outerB = boxMask2D(g, vec2(x0, y1), vec2(nodeOuter), lineBlur);
-                        float outerC = boxMask2D(g, vec2(x1, y1), vec2(nodeOuter), lineBlur);
-                        float innerA = boxMask2D(g, vec2(x0, y0), vec2(nodeInner), lineBlur);
-                        float innerB = boxMask2D(g, vec2(x0, y1), vec2(nodeInner), lineBlur);
-                        float innerC = boxMask2D(g, vec2(x1, y1), vec2(nodeInner), lineBlur);
-                        float localRoute = max(horizontal, vertical);
-                        float localOuter = max(max(outerA, outerB), outerC);
-                        float localInner = max(max(innerA, innerB), innerC);
-                        localRoute *= projectionWeight;
-                        localOuter *= projectionWeight;
-                        localInner *= projectionWeight;
+            bool v00 = isCircuitVoxelInside(faceToGrid3D(vec2(nu - 1.0, nv - 1.0), kSlice, normal), seed);
+            bool v10 = isCircuitVoxelInside(faceToGrid3D(vec2(nu,       nv - 1.0), kSlice, normal), seed);
+            bool v01 = isCircuitVoxelInside(faceToGrid3D(vec2(nu - 1.0, nv),       kSlice, normal), seed);
+            bool v11 = isCircuitVoxelInside(faceToGrid3D(vec2(nu,       nv),       kSlice, normal), seed);
 
-                        if (localRoute > routeMask) {
-                            routeMask = localRoute;
-                            routeAccent = accent;
-                        }
-                        if (localOuter > nodeOuterMask) {
-                            nodeOuterMask = localOuter;
-                            nodeAccent = accent;
-                        }
-                        nodeInnerMask = max(nodeInnerMask, localInner);
-                    }
-                }
+            if (v00 == v10 && v00 == v01 && v00 == v11) {
+                return info;
             }
+
+            bool segL = (v00 != v01) && isCircuitPlaquetteActive(faceToGrid3D(vec2(nu - 0.5, nv), kSlice + 0.5, normal), seed);
+            bool segR = (v10 != v11) && isCircuitPlaquetteActive(faceToGrid3D(vec2(nu + 0.5, nv), kSlice + 0.5, normal), seed);
+            bool segD = (v00 != v10) && isCircuitPlaquetteActive(faceToGrid3D(vec2(nu, nv - 0.5), kSlice + 0.5, normal), seed);
+            bool segU = (v01 != v11) && isCircuitPlaquetteActive(faceToGrid3D(vec2(nu, nv + 0.5), kSlice + 0.5, normal), seed);
+
+            float deg = (segL ? 1.0 : 0.0) + (segR ? 1.0 : 0.0) + (segD ? 1.0 : 0.0) + (segU ? 1.0 : 0.0);
+            if (deg < 0.5) {
+                return info;
+            }
+
+            vec2 faceOff = gridToFaceUV(offset, normal).xy;
+            float invScale = 1.0 / gridScale;
+            if (segL || segR) {
+                info.hasH = 1.0;
+                info.hY = (nv - faceOff.y) * invScale;
+                info.hRange = vec2(
+                    (nu - (segL ? 1.0 : 0.0) - faceOff.x) * invScale,
+                    (nu + (segR ? 1.0 : 0.0) - faceOff.x) * invScale
+                );
+            }
+            if (segD || segU) {
+                info.hasV = 1.0;
+                info.vX = (nu - faceOff.x) * invScale;
+                info.vRange = vec2(
+                    (nv - (segD ? 1.0 : 0.0) - faceOff.y) * invScale,
+                    (nv + (segU ? 1.0 : 0.0) - faceOff.y) * invScale
+                );
+            }
+
+            float localRoute = 0.0;
+            if (segL) {
+                float minX = -0.52;
+                float maxX = lineHalfUV.x;
+                localRoute = max(localRoute, boxMask2D(d, vec2(0.5 * (minX + maxX), 0.0), vec2(0.5 * (maxX - minX), lineHalfUV.y), blurUV));
+            }
+            if (segR) {
+                float minX = -lineHalfUV.x;
+                float maxX = 0.52;
+                localRoute = max(localRoute, boxMask2D(d, vec2(0.5 * (minX + maxX), 0.0), vec2(0.5 * (maxX - minX), lineHalfUV.y), blurUV));
+            }
+            if (segD) {
+                float minY = -0.52;
+                float maxY = lineHalfUV.y;
+                localRoute = max(localRoute, boxMask2D(d, vec2(0.0, 0.5 * (minY + maxY)), vec2(lineHalfUV.x, 0.5 * (maxY - minY)), blurUV));
+            }
+            if (segU) {
+                float minY = -lineHalfUV.y;
+                float maxY = 0.52;
+                localRoute = max(localRoute, boxMask2D(d, vec2(0.0, 0.5 * (minY + maxY)), vec2(lineHalfUV.x, 0.5 * (maxY - minY)), blurUV));
+            }
+
+            if (localRoute > routeMask) {
+                routeMask = localRoute;
+                routeAccent = info.accent;
+            }
+
+            // Nodes at endpoints (deg == 1) and same-lane branch/cross junctions (deg >= 3).
+            if (deg < 1.5 || deg > 2.5) {
+                float localOuter = boxMask2D(d, vec2(0.0), nodeOuterUV, blurUV);
+                float localInner = boxMask2D(d, vec2(0.0), nodeInnerUV, blurUV);
+                if (localOuter > nodeOuterMask) {
+                    nodeOuterMask = localOuter;
+                    nodeAccent = info.accent;
+                }
+                nodeInnerMask = max(nodeInnerMask, localInner);
+            }
+
+            return info;
         }
 
-        vec3 applyDaySurfaceCircuits(vec3 base, vec3 p, vec3 normal, float edgeCarryMask) {
+        void applyCrossLaneNode(
+            vec2 pFace,
+            LaneSliceInfo vertLane,
+            LaneSliceInfo horizLane,
+            vec2 nodeOuterWorld,
+            vec2 nodeInnerWorld,
+            vec2 blurWorld,
+            inout float nodeOuterMask,
+            inout float nodeInnerMask,
+            inout vec3 nodeAccent
+        ) {
+            if (vertLane.hasV < 0.5 || horizLane.hasH < 0.5) {
+                return;
+            }
+            float x = vertLane.vX;
+            float y = horizLane.hY;
+            if (x < horizLane.hRange.x - 0.002 || x > horizLane.hRange.y + 0.002) {
+                return;
+            }
+            if (y < vertLane.vRange.x - 0.002 || y > vertLane.vRange.y + 0.002) {
+                return;
+            }
+            vec2 crossPos = vec2(x, y);
+            float localOuter = boxMask2D(pFace, crossPos, nodeOuterWorld, blurWorld);
+            float localInner = boxMask2D(pFace, crossPos, nodeInnerWorld, blurWorld);
+            if (localOuter > nodeOuterMask) {
+                nodeOuterMask = localOuter;
+                nodeAccent = mix(vertLane.accent, horizLane.accent, 0.5);
+            }
+            nodeInnerMask = max(nodeInnerMask, localInner);
+        }
+
+        vec3 applyDaySurfaceCircuits(vec3 base, vec3 p, vec3 normal, vec3 rd, float viewT) {
+            float gridScale = 0.73;
+            float pixelWorld = viewT / max(u_resolution.y * 0.84, 1.0);
+            float ndot = max(abs(dot(rd, normal)), 0.18);
+
+            vec3 tangentU = abs(normal.x) > 0.5 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+            vec3 tangentV = abs(normal.y) > 0.5 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+            float stretchU = sqrt(1.0 + pow(dot(rd, tangentU) / ndot, 2.0));
+            float stretchV = sqrt(1.0 + pow(dot(rd, tangentV) / ndot, 2.0));
+            vec2 pxFootprint = vec2(
+                clamp(pixelWorld * stretchU, 0.0020, 0.045),
+                clamp(pixelWorld * stretchV, 0.0020, 0.045)
+            );
+
+            // Keep lines razor-crisp close up while preventing sub-pixel shimmering in the distance.
+            vec2 lineHalfWorld = max(vec2(0.0135), pxFootprint * 0.62);
+            vec2 blurWorld = max(vec2(0.0032), pxFootprint * 1.10);
+            vec2 nodeOuterWorld = vec2(0.058);
+            vec2 nodeInnerWorld = vec2(0.030);
+
+            vec2 lineHalfUV = lineHalfWorld * gridScale;
+            vec2 blurUV = blurWorld * gridScale;
+            vec2 nodeOuterUV = nodeOuterWorld * gridScale;
+            vec2 nodeInnerUV = nodeInnerWorld * gridScale;
+
             float routeMask = 0.0;
             float nodeOuterMask = 0.0;
             float nodeInnerMask = 0.0;
             vec3 routeAccent = vec3(0.0);
             vec3 nodeAccent = vec3(0.0);
-            // Unfold vertical faces from the shared ground XZ field. The path
-            // bends while crossing a wall, then blends back to the ground field
-            // near box edges so adjacent faces meet at the same world point.
-            // The old triplanar version generated unrelated paths per face.
-            vec2 surfaceUv = p.xz;
-            if (abs(normal.z) > 0.5) {
-                surfaceUv.y += p.y * normal.z * 0.72;
-            } else if (abs(normal.x) > 0.5) {
-                surfaceUv.x += p.y * normal.x * 0.72;
-            }
-            float surfaceWeight = 1.0 - edgeCarryMask;
-            sampleDayCircuitProjection(surfaceUv, surfaceWeight, routeMask, nodeOuterMask, nodeInnerMask, routeAccent, nodeAccent);
-            sampleDayCircuitProjection(p.xz, edgeCarryMask, routeMask, nodeOuterMask, nodeInnerMask, routeAccent, nodeAccent);
 
+            LaneSliceInfo lane0 = sampleDayCircuitLane(p, normal, 0.0, gridScale, lineHalfUV, nodeOuterUV, nodeInnerUV, blurUV, routeMask, nodeOuterMask, nodeInnerMask, routeAccent, nodeAccent);
+            LaneSliceInfo lane1 = sampleDayCircuitLane(p, normal, 1.0, gridScale, lineHalfUV, nodeOuterUV, nodeInnerUV, blurUV, routeMask, nodeOuterMask, nodeInnerMask, routeAccent, nodeAccent);
+            LaneSliceInfo lane2 = sampleDayCircuitLane(p, normal, 2.0, gridScale, lineHalfUV, nodeOuterUV, nodeInnerUV, blurUV, routeMask, nodeOuterMask, nodeInnerMask, routeAccent, nodeAccent);
+            LaneSliceInfo lane3 = sampleDayCircuitLane(p, normal, 3.0, gridScale, lineHalfUV, nodeOuterUV, nodeInnerUV, blurUV, routeMask, nodeOuterMask, nodeInnerMask, routeAccent, nodeAccent);
+
+            // Nodes at every exact intersection between two different lanes.
+            vec2 pFace = gridToFaceUV(p, normal).xy;
+            applyCrossLaneNode(pFace, lane0, lane1, nodeOuterWorld, nodeInnerWorld, blurWorld, nodeOuterMask, nodeInnerMask, nodeAccent);
+            applyCrossLaneNode(pFace, lane1, lane0, nodeOuterWorld, nodeInnerWorld, blurWorld, nodeOuterMask, nodeInnerMask, nodeAccent);
+            applyCrossLaneNode(pFace, lane0, lane2, nodeOuterWorld, nodeInnerWorld, blurWorld, nodeOuterMask, nodeInnerMask, nodeAccent);
+            applyCrossLaneNode(pFace, lane2, lane0, nodeOuterWorld, nodeInnerWorld, blurWorld, nodeOuterMask, nodeInnerMask, nodeAccent);
+            applyCrossLaneNode(pFace, lane0, lane3, nodeOuterWorld, nodeInnerWorld, blurWorld, nodeOuterMask, nodeInnerMask, nodeAccent);
+            applyCrossLaneNode(pFace, lane3, lane0, nodeOuterWorld, nodeInnerWorld, blurWorld, nodeOuterMask, nodeInnerMask, nodeAccent);
+            applyCrossLaneNode(pFace, lane1, lane2, nodeOuterWorld, nodeInnerWorld, blurWorld, nodeOuterMask, nodeInnerMask, nodeAccent);
+            applyCrossLaneNode(pFace, lane2, lane1, nodeOuterWorld, nodeInnerWorld, blurWorld, nodeOuterMask, nodeInnerMask, nodeAccent);
+            applyCrossLaneNode(pFace, lane1, lane3, nodeOuterWorld, nodeInnerWorld, blurWorld, nodeOuterMask, nodeInnerMask, nodeAccent);
+            applyCrossLaneNode(pFace, lane3, lane1, nodeOuterWorld, nodeInnerWorld, blurWorld, nodeOuterMask, nodeInnerMask, nodeAccent);
+            applyCrossLaneNode(pFace, lane2, lane3, nodeOuterWorld, nodeInnerWorld, blurWorld, nodeOuterMask, nodeInnerMask, nodeAccent);
+            applyCrossLaneNode(pFace, lane3, lane2, nodeOuterWorld, nodeInnerWorld, blurWorld, nodeOuterMask, nodeInnerMask, nodeAccent);
+
+            float distanceFade = 1.0 - smoothstep(15.0, 29.5, viewT);
+            float coverageFade = clamp(0.016 / max(pixelWorld, 0.001), 0.58, 1.0);
             vec3 originalBase = base;
-            float surfaceStrength = abs(normal.y) > 0.5 ? 0.52 : 0.34;
+            float surfaceStrength = (abs(normal.y) > 0.5 ? 0.78 : 0.68) * distanceFade * coverageFade;
             base = mix(base, routeAccent, routeMask * surfaceStrength);
-            base = mix(base, originalBase, nodeInnerMask * nodeOuterMask * 0.96);
+            base = mix(base, originalBase, nodeInnerMask * nodeOuterMask * 0.96 * distanceFade);
             float nodeBorder = max(nodeOuterMask - nodeInnerMask, 0.0);
-            base = mix(base, mix(nodeAccent, vec3(0.98), 0.24), nodeBorder * surfaceStrength * 0.82);
+            base = mix(base, mix(nodeAccent, vec3(1.0), 0.08), nodeBorder * surfaceStrength * 0.96);
             return base;
         }
 
-        float boxHit(vec3 ro, vec3 rd, vec3 bmin, vec3 bmax, out vec3 normal, out float edgeCarryMask) {
+        float boxHit(vec3 ro, vec3 rd, vec3 bmin, vec3 bmax, out vec3 normal) {
             vec3 inv = 1.0 / rd;
             vec3 t0 = (bmin - ro) * inv;
             vec3 t1 = (bmax - ro) * inv;
@@ -209,18 +397,41 @@ function createBackgroundShader() {
             float ey = min(abs(hit.y - bmin.y), abs(hit.y - bmax.y));
             float ez = min(abs(hit.z - bmin.z), abs(hit.z - bmax.z));
             normal = vec3(0.0);
-            float edgeDistance = 0.0;
             if (ex < ey && ex < ez) {
                 normal.x = hit.x < (bmin.x + bmax.x) * 0.5 ? -1.0 : 1.0;
-                edgeDistance = min(min(hit.y - bmin.y, bmax.y - hit.y), min(hit.z - bmin.z, bmax.z - hit.z));
             } else if (ey < ez) {
                 normal.y = hit.y < (bmin.y + bmax.y) * 0.5 ? -1.0 : 1.0;
-                edgeDistance = min(min(hit.x - bmin.x, bmax.x - hit.x), min(hit.z - bmin.z, bmax.z - hit.z));
             } else {
                 normal.z = hit.z < (bmin.z + bmax.z) * 0.5 ? -1.0 : 1.0;
-                edgeDistance = min(min(hit.x - bmin.x, bmax.x - hit.x), min(hit.y - bmin.y, bmax.y - hit.y));
             }
-            edgeCarryMask = 1.0 - smoothstep(0.05, 0.22, max(edgeDistance, 0.0));
+            return tNear;
+        }
+
+        float boxHitWithEdge(vec3 ro, vec3 rd, vec3 bmin, vec3 bmax, out vec3 normal, out float edgeDist) {
+            vec3 inv = 1.0 / rd;
+            vec3 t0 = (bmin - ro) * inv;
+            vec3 t1 = (bmax - ro) * inv;
+            vec3 tn = min(t0, t1);
+            vec3 tf = max(t0, t1);
+            float tNear = max(max(tn.x, tn.y), tn.z);
+            float tFar = min(min(tf.x, tf.y), tf.z);
+            if (tFar < max(tNear, 0.001)) return 1.0e6;
+
+            vec3 hit = ro + rd * tNear;
+            float ex = min(abs(hit.x - bmin.x), abs(hit.x - bmax.x));
+            float ey = min(abs(hit.y - bmin.y), abs(hit.y - bmax.y));
+            float ez = min(abs(hit.z - bmin.z), abs(hit.z - bmax.z));
+            normal = vec3(0.0);
+            if (ex < ey && ex < ez) {
+                normal.x = hit.x < (bmin.x + bmax.x) * 0.5 ? -1.0 : 1.0;
+                edgeDist = min(ey, ez);
+            } else if (ey < ez) {
+                normal.y = hit.y < (bmin.y + bmax.y) * 0.5 ? -1.0 : 1.0;
+                edgeDist = min(ex, ez);
+            } else {
+                normal.z = hit.z < (bmin.z + bmax.z) * 0.5 ? -1.0 : 1.0;
+                edgeDist = min(ex, ey);
+            }
             return tNear;
         }
 
@@ -228,69 +439,184 @@ function createBackgroundShader() {
             vec2 p = vec2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
             p.x *= u_resolution.x / u_resolution.y;
             vec3 rd = normalize(vec3(p.x * 0.88, p.y * 0.84 - (dark < 0.5 ? 0.10 : 0.03), 1.44));
-            float yaw = sin(frame * 0.010) * (dark < 0.5 ? 0.016 : 0.030);
+            float yaw = sin(frame * 0.010) * (dark < 0.5 ? 0.016 : 0.024);
             float cy = cos(yaw);
             float sy = sin(yaw);
             rd.xz = mat2(cy, -sy, sy, cy) * rd.xz;
             return rd;
         }
 
-        vec3 moonDisc(vec2 uv, vec2 center, float radius) {
-            vec2 p = uv - center;
-            float d = length(p);
-            float disc = 1.0 - smoothstep(radius, radius + 0.004, d);
-            float glow = exp(-max(d - radius, 0.0) * 24.0) * 0.30;
-            float shade = clamp(1.05 - d / radius * 0.42 - p.x * 1.05 + p.y * 0.18, 0.0, 1.0);
-            return mix(vec3(0.58, 0.67, 0.82), vec3(1.00, 0.96, 0.88), shade) * disc + CYAN * glow;
+        float synthMountainRidge(float x, float valleyWidth, float ampScale, float seed) {
+            // Low-poly piecewise-triangular Outrun mountain profile framing the central sun valley.
+            float valley = smoothstep(valleyWidth * 0.45, valleyWidth, abs(x - 0.5));
+            float p1 = 1.0 - abs(fract(x * 3.2 + seed) * 2.0 - 1.0);
+            float p2 = 1.0 - abs(fract(x * 6.8 + seed * 1.7 + 0.21) * 2.0 - 1.0);
+            float p3 = 1.0 - abs(fract(x * 13.5 + seed * 2.3 + 0.47) * 2.0 - 1.0);
+            float height = (p1 * 0.58 + p2 * 0.30 + p3 * 0.12) * ampScale * valley;
+            return height;
+        }
+
+        vec3 synthwaveSky(vec2 uv, float frame) {
+            float horizonY = 0.482;
+            float yawOffset = sin(frame * 0.010) * 0.045;
+
+            // Deep midnight-indigo zenith -> royal synth-violet -> electric twilight magenta horizon.
+            float skyT = clamp(uv.y / horizonY, 0.0, 1.0);
+            vec3 color = mix(vec3(0.016, 0.008, 0.052), vec3(0.095, 0.022, 0.215), smoothstep(0.0, 0.62, skyT));
+            color = mix(color, vec3(0.320, 0.048, 0.290), smoothstep(0.54, 1.0, skyT));
+
+            // Soft vaporwave aurora clouds high in the dusk sky.
+            float vaporA = exp(-abs(uv.y - 0.23 - sin(uv.x * 5.0 + frame * 0.006) * 0.025) * 18.0);
+            float vaporB = exp(-abs(uv.y - 0.32 + cos(uv.x * 4.2 - frame * 0.005) * 0.022) * 22.0);
+            color += CYAN * vaporA * 0.065;
+            color += PINK * vaporB * 0.085;
+
+            // Crisp retro starfield in the upper sky (cleanly clear of the bright horizon glow).
+            vec2 starUv = (uv + vec2(yawOffset * 0.25, 0.0)) * vec2(78.0, 118.0);
+            vec2 starCell = floor(starUv);
+            vec2 starLocal = fract(starUv) - 0.5;
+            float starRand = hash(starCell);
+            float star = step(0.982, starRand) * (1.0 - smoothstep(0.04, 0.15, length(starLocal)));
+            float twinkle = 0.55 + 0.45 * sin(frame * 0.05 + starRand * 41.0);
+            vec3 starTint = mix(vec3(0.76, 0.92, 1.0), vec3(1.0, 0.72, 0.94), step(0.992, starRand));
+            color += starTint * star * twinkle * smoothstep(0.40, 0.08, uv.y) * 0.75;
+
+            // Iconic pixel-exact circular Outrun Retro Sun resting cleanly on the horizon.
+            vec2 sunCenter = vec2(0.50 - yawOffset * 0.35, 0.348);
+            float sunRadiusPx = 0.132 * u_resolution.y;
+            vec2 sunDeltaPx = (uv - sunCenter) * u_resolution;
+            float sunDistPx = length(sunDeltaPx);
+            float sunDistNorm = sunDistPx / u_resolution.y;
+            float sunRadiusNorm = sunRadiusPx / u_resolution.y;
+
+            // Sunset atmospheric bloom behind the disc.
+            color += mix(SUN_CORAL, PINK, 0.55) * exp(-max(sunDistNorm - sunRadiusNorm * 0.65, 0.0) * 6.8) * 0.24 * smoothstep(0.06, 0.32, uv.y);
+            color += SUN_GOLD * exp(-max(sunDistNorm - sunRadiusNorm * 0.85, 0.0) * 14.0) * 0.14;
+
+            float sunDisc = 1.0 - smoothstep(sunRadiusPx - 1.25, sunRadiusPx + 1.25, sunDistPx);
+            if (sunDisc > 0.001 && uv.y < horizonY + 0.004) {
+                float sunT = clamp((sunDeltaPx.y + sunRadiusPx) / (2.0 * sunRadiusPx), 0.0, 1.0);
+                vec3 sunCol = mix(SUN_GOLD, SUN_CORAL, smoothstep(0.0, 0.55, sunT));
+                sunCol = mix(sunCol, SUN_MAGENTA, smoothstep(0.50, 1.0, sunT));
+
+                // Classic horizontal synthwave scanline cutouts thickening toward the horizon.
+                float bandMask = 1.0;
+                if (sunT > 0.44) {
+                    float sliceFreq = 38.0;
+                    float slicePhase = fract((uv.y - sunCenter.y) * sliceFreq - frame * 0.0045);
+                    float gapWidth = smoothstep(0.44, 0.96, sunT) * 0.60;
+                    bandMask = smoothstep(gapWidth - 0.04, gapWidth + 0.04, slicePhase);
+                }
+
+                // Keep peak brightness controlled so white-core bullets remain readable over the sun.
+                color = mix(color, sunCol * 0.86, sunDisc * bandMask);
+            }
+
+            // Back low-poly synthwave mountain range (magenta neon rim).
+            if (uv.y <= horizonY + 0.005) {
+                float mxBack = uv.x + yawOffset * 0.55;
+                float ridgeBackH = synthMountainRidge(mxBack, 0.26, 0.145, 0.17);
+                float ridgeBackY = horizonY - ridgeBackH;
+                if (uv.y >= ridgeBackY) {
+                    vec3 mtnBack = mix(vec3(0.065, 0.014, 0.145), vec3(0.025, 0.006, 0.068), smoothstep(ridgeBackY, horizonY, uv.y));
+                    float rim = exp(-abs(uv.y - ridgeBackY) * 260.0);
+                    mtnBack += PINK * rim * 0.65;
+                    color = mix(color, mtnBack, smoothstep(ridgeBackY - 0.002, ridgeBackY + 0.002, uv.y));
+                }
+
+                // Front flanking low-poly mountain range (electric cyan wireframe facets).
+                float mxFront = uv.x + yawOffset * 0.95;
+                float ridgeFrontH = synthMountainRidge(mxFront, 0.34, 0.120, 0.63);
+                float ridgeFrontY = horizonY - ridgeFrontH;
+                if (uv.y >= ridgeFrontY) {
+                    float depthInMtn = clamp((uv.y - ridgeFrontY) / max(ridgeFrontH, 0.001), 0.0, 1.0);
+                    vec3 mtnFront = mix(vec3(0.032, 0.010, 0.088), vec3(0.012, 0.004, 0.038), depthInMtn);
+
+                    // Crisp faceted wireframe ribs sloping along the mountain silhouettes.
+                    float gridSlopeA = line(fract(mxFront * 14.0 + uv.y * 9.0) - 0.5, 0.045);
+                    float gridSlopeB = line(fract(mxFront * 14.0 - uv.y * 9.0) - 0.5, 0.045);
+                    float gridHoriz = line(fract(uv.y * 56.0) - 0.5, 0.055);
+                    float wire = max(max(gridSlopeA, gridSlopeB) * 0.72, gridHoriz * 0.55);
+                    float rimFront = exp(-abs(uv.y - ridgeFrontY) * 320.0);
+                    mtnFront += CYAN * wire * (0.20 + (1.0 - depthInMtn) * 0.16);
+                    mtnFront += mix(CYAN, PINK, 0.35) * rimFront * 0.85;
+                    color = mix(color, mtnFront, smoothstep(ridgeFrontY - 0.0018, ridgeFrontY + 0.0018, uv.y));
+                }
+            }
+
+            return color;
         }
 
         vec3 skyColor(vec2 uv, float frame, float dark) {
             if (dark < 0.5) {
                 vec3 color = mix(vec3(0.940, 0.948, 0.958), vec3(0.790, 0.815, 0.845), smoothstep(0.0, 1.0, uv.y));
-                vec2 sun = vec2(0.73, 0.16);
-                float d = length((uv - sun) * vec2(u_resolution.x / u_resolution.y, 1.0));
-                float disc = 1.0 - smoothstep(0.048, 0.052, d);
-                color += vec3(0.96, 0.76, 0.30) * exp(-d * 6.2) * 0.10;
-                color = mix(color, vec3(0.99, 0.90, 0.62), disc * 0.82);
+                vec2 sun = vec2(0.51, 0.225);
+                vec2 deltaPx = (uv - sun) * u_resolution;
+                float distPx = length(deltaPx);
+                float radiusPx = 0.054 * u_resolution.y;
+                float distNorm = distPx / u_resolution.y;
+                float disc = 1.0 - smoothstep(radiusPx - 1.25, radiusPx + 1.25, distPx);
+                color += vec3(0.96, 0.76, 0.30) * exp(-distNorm * 6.4) * 0.11;
+                color = mix(color, vec3(0.99, 0.90, 0.62), disc * 0.84);
                 return color;
             }
-
-            vec3 color = mix(vec3(0.055, 0.010, 0.115), vec3(0.001, 0.003, 0.018), smoothstep(0.0, 1.0, uv.y));
-            color += PINK * exp(-length((uv - vec2(0.25, 0.22)) * vec2(1.0, 1.7)) * 2.8) * 0.28;
-            color += CYAN * exp(-length((uv - vec2(0.70, 0.36)) * vec2(1.2, 2.0)) * 3.6) * 0.22;
-            color += RED * exp(-abs(uv.y - 0.26) * 7.2) * 0.10;
-
-            vec2 starUv = uv * vec2(90.0, 130.0);
-            vec2 starCell = floor(starUv);
-            vec2 starLocal = fract(starUv) - 0.5;
-            float starRand = hash(starCell);
-            float star = step(0.980, starRand) * (1.0 - smoothstep(0.055, 0.170, length(starLocal)));
-            float twinkle = 0.55 + 0.45 * sin(frame * 0.045 + starRand * 34.0);
-            color += vec3(0.70, 0.88, 1.0) * star * twinkle * smoothstep(0.66, 0.18, uv.y) * 0.88;
-            color += moonDisc(uv, vec2(0.75, 0.17), 0.064);
-            return color;
+            return synthwaveSky(uv, frame);
         }
 
-        vec3 dayGroundColor(vec3 p, float frame) {
+        vec3 dayGroundColor(vec3 p) {
             float lane = 1.0 - smoothstep(0.25, 1.80, abs(p.x));
             vec3 base = mix(vec3(0.800, 0.815, 0.832), vec3(0.955, 0.960, 0.965), lane);
-            float tile = max(line(fract(p.x * 0.32) - 0.5, 0.010), line(fract((p.z + frame * 0.025) * 0.30) - 0.5, 0.010));
+            float tile = max(line(fract(p.x * 0.32) - 0.5, 0.010), line(fract(p.z * 0.30) - 0.5, 0.010));
             float edge = line(abs(p.x) - 1.62, 0.022);
             base = mix(base, vec3(0.700, 0.735, 0.770), tile * 0.10);
             base += mix(RED, BLUE, step(0.5, fract(p.z * 0.22))) * edge * 0.10;
             return base;
         }
 
-        vec3 nightGroundColor(vec3 p, float frame) {
-            float lane = 1.0 - smoothstep(0.24, 1.48, abs(p.x));
-            vec3 base = mix(vec3(0.004, 0.005, 0.018), vec3(0.018, 0.025, 0.070), lane);
-            float gridX = line(fract(p.x * 0.42) - 0.5, 0.014);
-            float gridZ = line(fract((p.z + frame * 0.055) * 0.42) - 0.5, 0.014);
-            float edge = line(abs(p.x) - 1.42, 0.026);
-            base += GREEN * gridZ * 0.16;
-            base += CYAN * gridX * 0.13;
-            base += mix(PINK, CYAN, step(0.5, fract(p.z * 0.36))) * edge * 0.68;
-            base += PINK * exp(-abs(p.x) * 0.60) * exp(-p.z * 0.045) * 0.040;
+        vec3 nightGroundColor(vec3 p, vec3 rd, float tGround, float frame) {
+            float lane = 1.0 - smoothstep(0.30, 1.78, abs(p.x));
+            vec3 base = mix(vec3(0.012, 0.005, 0.032), vec3(0.024, 0.009, 0.058), lane);
+
+            // Subtle vaporwave checker tint inside the flanking grid bays.
+            float checker = mod(floor(p.x * 0.65) + floor(p.z * 0.65), 2.0);
+            base += vec3(0.016, 0.004, 0.034) * checker * (1.0 - lane * 0.65);
+
+            // Anisotropic perspective anti-aliasing so the Outrun laser grid stays crisp at every distance.
+            float pixelWorld = tGround / max(u_resolution.y * 0.84, 1.0);
+            float ndot = max(abs(rd.y), 0.10);
+            float aaX = clamp(pixelWorld * 1.15, 0.004, 0.060);
+            float aaZ = clamp(pixelWorld * sqrt(1.0 + pow(rd.z / ndot, 2.0)) * 1.15, 0.004, 0.095);
+
+            float gridScale = 0.65;
+            float distX = abs(fract(p.x * gridScale + 0.5) - 0.5) / gridScale;
+            float distZ = abs(fract(p.z * gridScale + 0.5) - 0.5) / gridScale;
+
+            float lineX = 1.0 - smoothstep(0.012, 0.012 + aaX, distX);
+            float lineZ = 1.0 - smoothstep(0.012, 0.012 + aaZ, distZ);
+            float glowX = exp(-distX * 14.0) * 0.24;
+            float glowZ = exp(-distZ * 12.0) * 0.24;
+
+            // Gentle synthwave energy wave pulsing along Z.
+            float pulse = 0.78 + 0.22 * sin(p.z * 0.42 - frame * 0.085);
+            float distAtten = 1.0 - smoothstep(14.0, 44.0, tGround);
+            float zAtten = clamp(0.032 / max(aaZ, 0.001), 0.28, 1.0);
+
+            vec3 gridColorX = mix(PINK, VIOLET, 0.35);
+            vec3 gridColorZ = mix(PINK, CYAN, 0.28);
+            base += gridColorX * (lineX * 0.48 + glowX * 0.40) * distAtten;
+            base += gridColorZ * (lineZ * 0.52 * zAtten + glowZ * 0.38) * pulse * distAtten;
+
+            // Twin laser-cyan Outrun highway rails framing the center lane.
+            float railOuter = 1.0 - smoothstep(0.016, 0.016 + aaX, abs(abs(p.x) - 1.62));
+            float railInner = 1.0 - smoothstep(0.010, 0.010 + aaX, abs(abs(p.x) - 1.44));
+            float railGlow = exp(-abs(abs(p.x) - 1.54) * 5.2) * 0.16;
+            base += CYAN * (railOuter * 0.66 + railInner * 0.34 + railGlow) * distAtten;
+
+            // Shimmering sunset-magenta reflection down the center asphalt toward the Retro Sun.
+            float sunTrack = exp(-abs(p.x) * 0.78) * smoothstep(2.0, 26.0, tGround);
+            float ripple = 0.72 + 0.28 * sin(p.z * 2.2 - frame * 0.06);
+            base += mix(SUN_CORAL, PINK, 0.55) * sunTrack * ripple * 0.14;
+
             return base;
         }
 
@@ -308,40 +634,47 @@ function createBackgroundShader() {
                 concrete += vec3(0.42, 0.54, 0.66) * window * step(0.78, hash(floor(vec2(coord * 2.6, p.y * 1.9)) + cell)) * 0.12;
             }
 
-            return mix(concrete, DAY_FOG, smoothstep(18.0, 52.0, viewT));
+            return mix(concrete, DAY_FOG, smoothstep(14.0, 30.0, viewT) * 0.72);
         }
 
-        vec3 spaceObjectColor(vec3 p, vec3 normal, vec2 id, float seed, float frame) {
-            vec3 neon = mix(CYAN, PINK, hash(id + 4.0));
-            neon = mix(neon, GREEN, step(0.72, hash(id + 11.0)) * 0.42);
-            float rim = pow(1.0 - max(dot(normal, normalize(-p)), 0.0), 1.6);
-            float stripeA = line(fract((p.x + p.y + p.z) * 1.35 + seed) - 0.5, 0.030);
-            float stripeB = line(fract((p.x - p.z) * 0.92 + frame * 0.010) - 0.5, 0.018);
-            vec3 base = mix(vec3(0.025, 0.018, 0.075), vec3(0.110, 0.030, 0.180), seed);
-            base += neon * (0.18 + rim * 0.55 + stripeA * 0.40 + stripeB * 0.25);
+        vec3 spaceObjectColor(vec3 p, vec3 normal, vec3 rd, float edgeDist, float viewT, vec2 id, float seed, float frame) {
+            // Classic 80s synthwave chrome reflection + glowing neon wireframe prism edges.
+            vec3 neon = mix(CYAN, PINK, step(0.48, hash(id + 4.0)));
+            neon = mix(neon, VIOLET, step(0.76, hash(id + 11.0)) * 0.55);
+
+            vec3 refl = reflect(rd, normal);
+            float reflHorizon = exp(-abs(refl.y) * 9.5);
+            vec3 chromeSky = mix(vec3(0.04, 0.012, 0.12), mix(SUN_CORAL, PINK, 0.5), smoothstep(0.55, 0.0, max(refl.y, 0.0)));
+            vec3 chromeGround = mix(vec3(0.015, 0.008, 0.045), CYAN * 0.35, smoothstep(-0.6, 0.0, min(refl.y, 0.0)));
+            vec3 chrome = refl.y >= 0.0 ? chromeSky : chromeGround;
+
+            float fresnel = pow(1.0 - max(dot(normal, -rd), 0.0), 2.1);
+            float pixelWorld = viewT / max(u_resolution.y * 0.84, 1.0);
+            float edgeWidth = max(0.016, pixelWorld * 1.45);
+            float wireEdge = 1.0 - smoothstep(edgeWidth * 0.45, edgeWidth * 1.45, edgeDist);
+            float edgeHalo = exp(-edgeDist * 14.0) * 0.24;
+
+            // Subtle horizontal synth scan bands on the monolith faces.
+            float scanBand = line(fract(p.y * 2.4 + frame * 0.008 + seed) - 0.5, 0.035) * 0.14;
+
+            vec3 base = mix(vec3(0.022, 0.010, 0.060), chrome, 0.42);
+            base += mix(SUN_GOLD, PINK, 0.5) * reflHorizon * 0.22;
+            base += neon * (wireEdge * 0.85 + edgeHalo + fresnel * 0.36 + scanBand);
             return base;
-        }
-
-        float vaporMask(vec3 p, float frame) {
-            float wave = sin(p.z * 0.15 + frame * 0.030 + p.x * 0.42) * 0.08;
-            float gridX = line(fract((p.x + wave) * 0.42) - 0.5, 0.014);
-            float gridZ = line(fract((p.z + frame * 0.055) * 0.42 + wave) - 0.5, 0.014);
-            float scan = line(fract((p.z + frame * 0.030) * 0.12) - 0.5, 0.030);
-            return max(max(gridX, gridZ), scan * 0.6);
         }
 
         vec3 renderDayWorld(vec2 uv, float frame) {
             vec3 ro = vec3(0.0, 1.64, frame * 0.052 - 6.2);
             ro.x += sin(frame * 0.014) * 0.10;
             vec3 rd = getRay(uv, frame, 0.0);
-            vec3 color = skyColor(uv, frame, 0.0);
+            vec3 sky = skyColor(uv, frame, 0.0);
+            vec3 color = sky;
 
             float bestT = 1.0e6;
             vec3 bestNormal = vec3(0.0, 1.0, 0.0);
             vec3 bestPoint = vec3(0.0);
             vec2 bestCell = vec2(0.0);
             float bestSeed = 0.0;
-            float bestEdgeCarryMask = 0.0;
             float hitKind = 0.0;
 
             if (rd.y < -0.015) {
@@ -350,13 +683,14 @@ function createBackgroundShader() {
                     bestT = tGround;
                     bestPoint = ro + rd * tGround;
                     bestNormal = vec3(0.0, 1.0, 0.0);
-                    bestEdgeCarryMask = 0.0;
                     hitKind = 1.0;
                 }
             }
 
-            float baseRow = floor((ro.z - 6.0) / 1.95);
-            for (int r = 0; r < 18; r++) {
+            // Start right behind the camera so the farthest row spawns past z > 31.3,
+            // strictly beyond the 30.0 visibility fade-out (zero horizon pop-in).
+            float baseRow = floor((ro.z - 3.0) / 1.95);
+            for (int r = 0; r < 19; r++) {
                 float rowId = baseRow + float(r);
                 float z = 2.1 + rowId * 1.95;
                 for (int c = 0; c < 13; c++) {
@@ -370,62 +704,60 @@ function createBackgroundShader() {
                     float h = mix(1.0, 6.2, seed) + step(0.80, seed) * 1.4;
 
                     vec3 n;
-                    float edgeCarryMask;
-                    float t = boxHit(ro, rd, vec3(x - sx, 0.0, z - sz), vec3(x + sx, h, z + sz), n, edgeCarryMask);
+                    float t = boxHit(ro, rd, vec3(x - sx, 0.0, z - sz), vec3(x + sx, h, z + sz), n);
                     if (t < bestT) {
                         bestT = t;
                         bestNormal = n;
                         bestPoint = ro + rd * t;
                         bestCell = vec2(col, rowId);
                         bestSeed = seed;
-                        bestEdgeCarryMask = edgeCarryMask;
                         hitKind = 2.0;
                     }
 
-                    if (r < 11) {
+                    // Keep tiers and pods active across the full visible range so they never pop in mid-corridor.
+                    if (seed > 0.34) {
                         vec3 nt;
-                        float tierEdgeCarryMask;
                         vec3 tierMin = vec3(x - sx * 0.62, h, z - sz * 0.62);
                         vec3 tierMax = vec3(x + sx * 0.62, h + mix(0.20, 0.72, hash(vec2(rowId, col + 12.0))), z + sz * 0.62);
-                        float tt = boxHit(ro, rd, tierMin, tierMax, nt, tierEdgeCarryMask);
-                        if (tt < bestT && seed > 0.34) {
+                        float tt = boxHit(ro, rd, tierMin, tierMax, nt);
+                        if (tt < bestT) {
                             bestT = tt;
                             bestNormal = nt;
                             bestPoint = ro + rd * tt;
                             bestCell = vec2(col, rowId);
                             bestSeed = seed;
-                            bestEdgeCarryMask = tierEdgeCarryMask;
                             hitKind = 2.0;
                         }
+                    }
 
+                    if (seed > 0.44) {
                         vec3 np;
-                        float podEdgeCarryMask;
                         float sideDir = sign(col);
                         vec3 podMin = vec3(x + sideDir * sx * 0.62 - sx * 0.28, h * 0.28, z - sz * 0.18);
                         vec3 podMax = vec3(x + sideDir * sx * 0.62 + sx * 0.28, h * 0.58, z + sz * 0.18);
-                        float tp = boxHit(ro, rd, podMin, podMax, np, podEdgeCarryMask);
-                        if (tp < bestT && seed > 0.44) {
+                        float tp = boxHit(ro, rd, podMin, podMax, np);
+                        if (tp < bestT) {
                             bestT = tp;
                             bestNormal = np;
                             bestPoint = ro + rd * tp;
                             bestCell = vec2(col + sideDir * 0.25, rowId);
                             bestSeed = seed + 0.17;
-                            bestEdgeCarryMask = podEdgeCarryMask;
                             hitKind = 2.0;
                         }
                     }
                 }
             }
 
-            if (hitKind > 1.5) {
-                color = dayBuildingColor(bestPoint, bestNormal, bestCell, bestSeed, bestT);
-            } else if (hitKind > 0.5) {
-                color = dayGroundColor(bestPoint, frame);
-                color = mix(color, DAY_FOG, smoothstep(18.0, 48.0, bestT));
-            }
-
-            if (hitKind > 0.5 && bestT < 34.0) {
-                color = applyDaySurfaceCircuits(color, bestPoint, bestNormal, bestEdgeCarryMask);
+            if (hitKind > 0.5) {
+                vec3 surfaceColor = hitKind > 1.5
+                    ? dayBuildingColor(bestPoint, bestNormal, bestCell, bestSeed, bestT)
+                    : dayGroundColor(bestPoint);
+                if (bestT < 30.0) {
+                    surfaceColor = applyDaySurfaceCircuits(surfaceColor, bestPoint, bestNormal, rd, bestT);
+                }
+                // Dissolve smoothly into the true background sky mist before the farthest row spawns.
+                float surfaceVis = 1.0 - smoothstep(16.0, 30.0, bestT);
+                color = mix(sky, surfaceColor, surfaceVis);
             }
 
             float horizonGlow = exp(-abs(uv.y - 0.49) * 12.0);
@@ -434,19 +766,22 @@ function createBackgroundShader() {
         }
 
         vec3 renderNightWorld(vec2 uv, float frame) {
-            vec3 ro = vec3(0.0, 1.44 + sin(frame * 0.018) * 0.05, frame * 0.070 - 6.8);
-            ro.x += sin(frame * 0.012) * 0.28;
+            vec3 ro = vec3(0.0, 1.48 + sin(frame * 0.018) * 0.04, frame * 0.082 - 6.8);
+            ro.x += sin(frame * 0.012) * 0.20;
             vec3 rd = getRay(uv, frame, 1.0);
-            vec3 color = skyColor(uv, frame, 1.0);
+            vec3 sky = skyColor(uv, frame, 1.0);
+            vec3 color = sky;
 
             float bestT = 1.0e6;
             vec3 bestNormal = vec3(0.0, 1.0, 0.0);
             vec3 bestPoint = vec3(0.0);
             vec2 bestId = vec2(0.0);
             float bestSeed = 0.0;
+            float bestEdgeDist = 1.0;
+
             float tGround = 1.0e6;
             vec3 groundPoint = vec3(0.0);
-            if (rd.y < -0.012) {
+            if (rd.y < -0.008) {
                 tGround = -ro.y / rd.y;
                 if (tGround > 0.0) {
                     groundPoint = ro + rd * tGround;
@@ -455,51 +790,78 @@ function createBackgroundShader() {
                 }
             }
 
-            float baseRow = floor((ro.z - 8.0) / 5.2);
-            for (int r = 0; r < 10; r++) {
+            // Start right behind the camera so the farthest row spawns past z > 40.2,
+            // strictly beyond the 37.0 object fade-out (zero pop-in over the sun/horizon).
+            float baseRow = floor((ro.z - 5.2) / 4.6);
+            for (int r = 0; r < 11; r++) {
                 float rowId = baseRow + float(r);
-                float z = 5.0 + rowId * 5.2;
-                for (int c = 0; c < 7; c++) {
-                    float col = float(c) - 3.0;
+                float z = 4.6 + rowId * 4.6;
+                for (int c = 0; c < 6; c++) {
+                    float col = float(c) - 2.5;
                     float seed = hash(vec2(col * 5.3, rowId));
-                    float x = col * 1.55 + sin(rowId * 1.7 + frame * 0.010) * 0.34;
-                    float y = mix(-0.85, 5.4, hash(vec2(rowId, col + 8.0)));
-                    vec3 size = vec3(
-                        mix(0.12, 0.46, seed),
-                        mix(0.10, 0.62, hash(vec2(rowId + 4.0, col))),
-                        mix(0.12, 0.68, hash(vec2(col + 2.0, rowId + 6.0)))
-                    );
-                    if (abs(col) < 0.7 && seed < 0.78) continue;
-                    if (seed < 0.28) continue;
+                    if (seed < 0.34) continue;
+
+                    float side = sign(col);
+                    float band = abs(col);
+                    float x = side * (2.05 + band * 1.15) + sin(rowId * 1.7 + frame * 0.010) * 0.18;
+
+                    // Mix grounded synthwave neon obelisks with levitating geometric slabs.
+                    bool isPillar = hash(vec2(rowId + 2.0, col * 3.7)) > 0.52;
+                    vec3 bmin;
+                    vec3 bmax;
+                    if (isPillar) {
+                        float sx = mix(0.18, 0.38, seed);
+                        float sz = mix(0.22, 0.48, hash(vec2(col + 2.0, rowId + 6.0)));
+                        float h = mix(1.3, 4.4, hash(vec2(rowId + 4.0, col)));
+                        bmin = vec3(x - sx, 0.0, z - sz);
+                        bmax = vec3(x + sx, h, z + sz);
+                    } else {
+                        float y = mix(1.2, 4.2, hash(vec2(rowId, col + 8.0))) + sin(frame * 0.022 + seed * 12.0) * 0.14;
+                        vec3 size = vec3(
+                            mix(0.18, 0.44, seed),
+                            mix(0.16, 0.48, hash(vec2(rowId + 4.0, col))),
+                            mix(0.18, 0.56, hash(vec2(col + 2.0, rowId + 6.0)))
+                        );
+                        bmin = vec3(x - size.x, y - size.y, z - size.z);
+                        bmax = vec3(x + size.x, y + size.y, z + size.z);
+                    }
 
                     vec3 n;
-                    float edgeCarryMask;
-                    float t = boxHit(ro, rd, vec3(x - size.x, y - size.y, z - size.z), vec3(x + size.x, y + size.y, z + size.z), n, edgeCarryMask);
+                    float eDist;
+                    float t = boxHitWithEdge(ro, rd, bmin, bmax, n, eDist);
                     if (t < bestT) {
                         bestT = t;
                         bestNormal = n;
                         bestPoint = ro + rd * t;
                         bestId = vec2(col, rowId);
                         bestSeed = seed;
+                        bestEdgeDist = eDist;
                     }
                 }
             }
 
-            if (bestT < 1.0e5) {
-                color = spaceObjectColor(bestPoint, bestNormal, bestId, bestSeed, frame);
-                color = mix(color, NIGHT_FOG, smoothstep(18.0, 44.0, bestT));
-            }
-
             if (tGround < 1.0e5) {
-                vec3 grid = nightGroundColor(groundPoint, frame);
-                float alpha = 0.14 + vaporMask(groundPoint, frame) * 0.72;
-                color = mix(color, grid, alpha);
-                color += mix(PINK, CYAN, 0.42) * vaporMask(groundPoint, frame) * 0.08;
-                color = mix(color, NIGHT_FOG, smoothstep(16.0, 38.0, tGround) * 0.48);
+                vec3 grid = nightGroundColor(groundPoint, rd, tGround, frame);
+                float groundVis = 1.0 - smoothstep(20.0, 44.0, tGround);
+                color = mix(sky, grid, groundVis);
             }
 
-            float horizonGlow = exp(-abs(uv.y - 0.47) * 9.5);
-            color += mix(PINK, CYAN, 0.38) * 0.18 * horizonGlow;
+            if (bestT < tGround && bestT < 1.0e5) {
+                vec3 objCol = spaceObjectColor(bestPoint, bestNormal, rd, bestEdgeDist, bestT, bestId, bestSeed, frame);
+                // Fade distant monoliths smoothly out of the true background (sky/sun/mountains/grid)
+                // instead of darkening into opaque fog silhouettes.
+                objCol = mix(objCol, NIGHT_FOG, smoothstep(14.0, 34.0, bestT) * 0.35);
+                float objVis = 1.0 - smoothstep(17.0, 37.0, bestT);
+                color = mix(color, objCol, objVis);
+            }
+
+            // Soft synthwave twilight glow hugging the horizon line.
+            float horizonGlow = exp(-abs(uv.y - 0.482) * 16.0);
+            color += mix(PINK, CYAN, 0.32) * 0.16 * horizonGlow;
+
+            // Subtle retro VHS / CRT scanline texture.
+            float scanline = 0.965 + 0.035 * sin(gl_FragCoord.y * 1.5708);
+            color *= scanline;
             return color;
         }
 
@@ -883,11 +1245,11 @@ export function renderBackground(ctx, background, frame, bulletCount, isDarkThem
     ctx.save();
     ctx.translate(shakeX, shakeY);
     if (renderBackgroundShader(background.shader, frame)) {
-        ctx.drawImage(background.shader.canvas, -6, -6, width + 12, height + 12);
+        ctx.drawImage(background.shader.canvas, -6, -8, width + 12, height + 16);
         ctx.restore();
         return;
     } else {
-        ctx.drawImage(background.staticLayer, -6, -6, width + 12, height + 12);
+        ctx.drawImage(background.staticLayer, -6, -8, width + 12, height + 16);
         if (isDarkTheme) {
             drawMoon(ctx, background.moon, frame);
             drawVaporwaveGrid(ctx, width, height, background.horizonY, frame);

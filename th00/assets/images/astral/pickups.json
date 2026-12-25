@@ -1,0 +1,11 @@
+{
+  "image": "th17-bullets-items.png",
+  "frames": {
+    "power":          { "x": 467, "y": 405, "w": 16, "h": 16, "cx": 8,  "cy": 8 },
+    "point":          { "x": 483, "y": 405, "w": 16, "h": 16, "cx": 8,  "cy": 8 },
+    "powerBig":       { "x": 275, "y": 405, "w": 32, "h": 32, "cx": 16, "cy": 16 },
+    "arrow.power":    { "x": 467, "y": 421, "w": 16, "h": 16, "cx": 8,  "cy": 8 },
+    "arrow.point":    { "x": 483, "y": 421, "w": 16, "h": 16, "cx": 8,  "cy": 8 },
+    "arrow.powerBig": { "x": 275, "y": 437, "w": 32, "h": 21, "cx": 16, "cy": 10 }
+  }
+}

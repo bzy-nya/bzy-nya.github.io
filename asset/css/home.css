@@ -751,6 +751,11 @@ body:not([data-theme]) #fun .fun-icon {
     color: var(--fun-text-strong);
 }
 
+#fun .fun-title[lang="zh-CN"] {
+    font: 700 18px/1.25 'Songti SC', 'Noto Serif SC', serif;
+    letter-spacing: .07em;
+}
+
 #fun .fun-copy {
     display: block;
     margin-top: 18px;

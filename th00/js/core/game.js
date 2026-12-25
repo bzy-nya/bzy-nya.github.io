@@ -1,5 +1,5 @@
 // Core game object that encapsulates all game state
-import { GAME_CONSTANTS, TH00_ASSET_PATHS, TH00_INPUT_STATE } from './config.js';
+import { GAME_CONSTANTS, TH00_ASSET_PATHS, TH00_DEFAULT_MODE, TH00_INPUT_STATE, TH00_MODE_MAP } from './config.js';
 import { check_range, dist, lerp } from './utils.js';
 import { createStageBackground, drawBloom as drawSceneBloom, renderBackground as renderStageBackground } from './scene.js';
 import { getBulletRenderStyle, getBulletSprite, getEnemySprite } from './texture.js';
@@ -9,6 +9,16 @@ import { bullet_generator_template } from '../patterns/danmaku.js';
 import { updatePlayerAI } from '../systems/ai.js';
 import { createBreakEffect, renderBreakEffects, updateBreakEffects } from '../systems/effects.js';
 import { pauseStageMusic, playPlayerScore, playSound, playStageMusic, resetAudioState, resumeStageMusic, stopStageMusic } from '../ui/audio.js';
+import {
+    astralClick,
+    astralMenuInput,
+    astralPause,
+    astralRender,
+    astralResume,
+    astralStop,
+    astralTick,
+    createAstral
+} from '../campaign/controller.js';
 
 const gameCallbacks = {
     onGameOver: null,
@@ -70,10 +80,11 @@ export const game = {
             previousX: GAME_CONSTANTS.SCREEN.WIDTH / 2
 			},
 		bulletGenerator: null,
-        currentGeneratorName: 'AimedRandomMix'
+        currentGeneratorName: TH00_MODE_MAP[TH00_DEFAULT_MODE]
     },
     
     graze: 0,
+    campaign: null,
     
     // Settings
     settings: {
@@ -139,10 +150,8 @@ export const game = {
         this.scene.background = createStageBackground();
 		this.graze = 0;
 		
-		// Use default generator (AimedRandomMix) if none set
-		if (!this.scene.bulletGenerator) {
-			this.scene.bulletGenerator = bullet_generator_template['AimedRandomMix'];
-		}
+        // The campaign uses its own scripts. Only arcade modes need a generator.
+        this.scene.bulletGenerator = bullet_generator_template[this.scene.currentGeneratorName] ?? null;
         resetStageGenerators(this.scene.stage);
 
         if (!this.assets.loaded) {
@@ -158,7 +167,19 @@ export const game = {
         this.performance.accumulator = 0;
         this.performance.renderTransformIsIdentity = true;
         resetAudioState();
-        playStageMusic(this.scene.stage.background?.music);
+
+        if (this.scene.currentGeneratorName === 'AstralCampaign') {
+            stopStageMusic();
+            if (this.campaign) astralStop();
+            this.campaign = createAstral(this);
+            // A warm asset cache can enter the title before the first tick.
+            // The key opening the campaign must not also select Game Start.
+            this.campaign.prev.set(TH00_INPUT_STATE.keys);
+        } else {
+            if (this.campaign) astralStop();
+            this.campaign = null;
+            playStageMusic(this.scene.stage.background?.music);
+        }
 
         this.state.hasStarted = true;
         this.state.isRunning = true;
@@ -179,6 +200,7 @@ export const game = {
         this.state.isPaused = false;
         this.state.isStageClear = false;
         stopStageMusic();
+        if (this.campaign) astralStop();
     },
 
     pause: function() {
@@ -189,7 +211,46 @@ export const game = {
         this.state.isRunning = false;
         this.state.isPaused = true;
         pauseStageMusic();
+        if (this.campaign) {
+            TH00_INPUT_STATE.keys.fill(false);
+            astralPause(this.campaign);
+            if (this.campaign.pauseMenu) {
+                this.context.canvas.style.cursor = 'default';
+            }
+        }
         playSound('pause');
+    },
+
+    campaignInput: function(code, point) {
+        const R = this.campaign;
+        if (!R) return;
+        if (code === 27 && R.state === 'play' && !this.state.isPaused) {
+            this.pause();
+            return;
+        }
+        if (this.state.isPaused && !R.pauseMenu) this.resume();
+        const action = astralMenuInput(R, code, point);
+        if (action === 'resume') this.resume();
+        if (action === 'exit') {
+            this.stop();
+            this.context.resetTransform();
+            this.context.clearRect(0, 0, this.context.canvas.width, this.context.canvas.height);
+            this.state.hasStarted = false;
+            this.campaign = null;
+            window.__astral = null;
+            TH00_INPUT_STATE.keys.fill(false);
+            gameCallbacks.onGameStatUpdate?.(0, 0);
+        }
+    },
+
+    pauseClick: function(clientX, clientY) {
+        if (!this.campaign?.pauseMenu) return;
+        const canvas = this.context.canvas;
+        const rect = canvas.getBoundingClientRect();
+        this.campaignInput(null, {
+            x: (clientX - rect.left - canvas.clientLeft) * canvas.width / canvas.clientWidth,
+            y: (clientY - rect.top - canvas.clientTop) * canvas.height / canvas.clientHeight
+        });
     },
 
     resume: function() {
@@ -202,7 +263,14 @@ export const game = {
         this.performance.lastStepTime = 0;
         this.performance.accumulator = 0;
         this.performance.renderTransformIsIdentity = true;
-        resumeStageMusic();
+        if (this.campaign) {
+            this.campaign.pauseMenu = null;
+            TH00_INPUT_STATE.keys.fill(false);
+            this.campaign.prev.fill(0);
+            if (this.campaign.run?.phase !== 'over') astralResume();
+        } else {
+            resumeStageMusic();
+        }
         scheduleMainLoop(this.performance.loopId);
     },
 
@@ -215,6 +283,7 @@ export const game = {
         this.state.isGameOver = true;
         this.state.isStageClear = false;
         stopStageMusic();
+        if (this.campaign) astralStop();
         playPlayerScore();
     },
 
@@ -227,6 +296,7 @@ export const game = {
         this.state.isGameOver = false;
         this.state.isStageClear = true;
         stopStageMusic();
+        if (this.campaign) astralStop();
     }
 };
 
@@ -520,10 +590,18 @@ function drawBulletTrail(ctx, bullet, bulletCount, isDarkTheme) {
 function drawBulletSprite(ctx, bullet, isDarkTheme) {
     const sprite = getBulletSprite(game.renderCache, bullet, isDarkTheme);
 
-    if (bullet.sprite === 'needle' || bullet.sprite === 'petal') {
-        const rotation = bullet.sprite === 'needle'
-            ? (bullet.rotation || 0)
-            : (bullet.rotation || 0) + Math.PI / 2;
+    if (
+        bullet.sprite === 'needle' ||
+        bullet.sprite === 'petal' ||
+        bullet.sprite === 'crystal' ||
+        bullet.sprite === 'star'
+    ) {
+        let rotation = bullet.rotation || 0;
+        if (bullet.sprite === 'petal') {
+            rotation += Math.PI / 2;
+        } else if (bullet.sprite === 'star') {
+            rotation += (bullet.age || 0) * 0.08;
+        }
         const cos = Math.cos(rotation);
         const sin = Math.sin(rotation);
         ctx.setTransform(cos, sin, -sin, cos, bullet.x, bullet.y);
@@ -751,6 +829,32 @@ function getCirnoAnimFrame(frameGroup) {
     return loop[(tick - 8) % loop.length];
 }
 
+function drawCirnoSprite(ctx, player) {
+    ctx.save();
+    ctx.translate(player.x, player.y);
+    if (game.renderCache.cirnoSpriteLoaded && game.renderCache.cirnoSprite) {
+        const frameGroup = player.renderDirection < 0 ? 1 : player.renderDirection > 0 ? 2 : 0;
+        const animFrame = getCirnoAnimFrame(frameGroup);
+        const sx = game.renderCache.cirnoSourceX + animFrame * game.renderCache.cirnoFrameWidth;
+        const sy = game.renderCache.cirnoSourceY + frameGroup * game.renderCache.cirnoFrameHeight;
+        const drawWidth = 48;
+        const drawHeight = 72;
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(
+            game.renderCache.cirnoSprite,
+            sx,
+            sy,
+            game.renderCache.cirnoFrameWidth,
+            game.renderCache.cirnoFrameHeight,
+            -drawWidth / 2,
+            -drawHeight / 2,
+            drawWidth,
+            drawHeight
+        );
+    }
+    ctx.restore();
+}
+
 // Render player
 function renderPlayer() {
     if(!game.settings.observer) {
@@ -765,29 +869,7 @@ function renderPlayer() {
         drawBloom(player.x, player.y + 6, 40, 'rgba(255, 111, 175, 0.12)', 1);
         drawBloom(player.x, player.y, 24, 'rgba(136, 230, 255, 0.16)', 1);
 
-        ctx.save();
-        ctx.translate(player.x, player.y);
-        if (game.renderCache.cirnoSpriteLoaded && game.renderCache.cirnoSprite) {
-            const frameGroup = player.renderDirection < 0 ? 1 : player.renderDirection > 0 ? 2 : 0;
-            const animFrame = getCirnoAnimFrame(frameGroup);
-            const sx = game.renderCache.cirnoSourceX + animFrame * game.renderCache.cirnoFrameWidth;
-            const sy = game.renderCache.cirnoSourceY + frameGroup * game.renderCache.cirnoFrameHeight;
-            const drawWidth = 48;
-            const drawHeight = 72;
-            ctx.imageSmoothingEnabled = false;
-            ctx.drawImage(
-                game.renderCache.cirnoSprite,
-                sx,
-                sy,
-                game.renderCache.cirnoFrameWidth,
-                game.renderCache.cirnoFrameHeight,
-                -drawWidth / 2,
-                -drawHeight / 2,
-                drawWidth,
-                drawHeight
-            );
-        }
-        ctx.restore();
+        drawCirnoSprite(ctx, player);
         
         if(game.scene.player.precisionMode) {
             game.context.save();
@@ -831,6 +913,10 @@ function clearStageProjectiles() {
 
 function renderStoppedEffectFrame() {
     cls();
+    if (game.campaign) {
+        astralRender(game.campaign, game.context);
+        return;
+    }
     renderStageBackground(
         game.context,
         game.scene.background,
@@ -907,6 +993,25 @@ function main_loop(currentTime = 0, loopId) {
     game.performance.accumulator -= targetFrameTime;
 
     const fps = updateGameState();
+
+    // 「东方星蚀夜」 campaign owns the whole frame (menus, stages, HUD).
+    if (game.campaign) {
+        // Simulate each missing 60 Hz step against its own point on the
+        // score. A slower display should not halve the speed of a curtain.
+        while (game.performance.accumulator + 1e-6 >= targetFrameTime) {
+            const lag = Math.floor((game.performance.accumulator + 1e-6) / targetFrameTime);
+            astralTick(game.campaign, TH00_INPUT_STATE.keys, lag * targetFrameTime / 1000);
+            game.performance.accumulator -= targetFrameTime;
+        }
+        astralTick(game.campaign, TH00_INPUT_STATE.keys);
+        astralRender(game.campaign, game.context);
+        if (gameCallbacks.onGameStatUpdate) {
+            gameCallbacks.onGameStatUpdate(fps, game.campaign.run ? game.campaign.run.graze : 0);
+        }
+        scheduleMainLoop(loopId);
+        return;
+    }
+
     game.performance.renderIsDarkTheme = document.body.classList.contains('dark-theme');
 
 	cls();
@@ -969,10 +1074,41 @@ function main_loop(currentTime = 0, loopId) {
     scheduleMainLoop(loopId);
 }
 
+export function isCampaignMode() {
+    return game.scene.currentGeneratorName === 'AstralCampaign';
+}
+
+export function clickAdvanceCampaignDialogue() {
+    return game.campaign ? astralClick(game.campaign) : false;
+}
+
 // Update setBulletGenerator function to work with new template naming
 export function setBulletGenerator(generatorName) {
+    if (generatorName === 'AstralCampaign') {
+        game.scene.currentGeneratorName = 'AstralCampaign';
+        game.scene.bullets = [];
+        game.scene.playerBullets = [];
+        game.scene.enemies = [];
+        game.scene.stageFrame = 0;
+        game.scene.stageClearPending = false;
+        stopStageMusic();
+        if (game.state.hasStarted && !game.state.isGameOver && game.context) {
+            game.init(game.context);
+        } else if (game.campaign) {
+            astralStop();
+        }
+        return true;
+    }
+
     // Check if the generator exists
     if (bullet_generator_template[generatorName]) {
+        const fromCampaign = !!game.campaign;
+        if (fromCampaign) {
+            astralStop();
+            game.campaign = null;
+            window.__astral = null;
+            TH00_INPUT_STATE.keys.fill(false);
+        }
         game.scene.stage = resolveStage(generatorName);
         game.scene.bulletGenerator = bullet_generator_template[generatorName];
         game.scene.currentGeneratorName = generatorName;
@@ -987,6 +1123,7 @@ export function setBulletGenerator(generatorName) {
         
         resetStageGenerators(game.scene.stage);
         syncStageMusicForCurrentState();
+        if (fromCampaign && game.state.isPaused) renderStoppedEffectFrame();
         
         // Return success
         return true;

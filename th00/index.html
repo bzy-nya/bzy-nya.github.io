@@ -3,11 +3,11 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>touhou00</title>
+    <title>东方星蚀夜 ～ Frozen Astral Orrery</title>
     <link rel="stylesheet" href="css/styles.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+SC:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Press+Start+2P&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;700&family=JetBrains+Mono:wght@500;700&family=Press+Start+2P&display=swap" rel="stylesheet">
 </head>
 <body>
     <div class="top-actions" aria-label="Page actions">
@@ -36,16 +36,20 @@
         <aside class="controls-container" aria-label="Game controls">
             <div class="control-section">
                 <div class="section-title">弹幕模式</div>
-                <div class="button-group mode-grid">
-                    <button class="mode active" id="mode1" onclick="set_mode(1)">自机狙+随机弹</button>
-                    <button class="mode" id="mode2" onclick="set_mode(2)">随机弹</button>
-                    <button class="mode" id="mode3" onclick="set_mode(3)">泛狙</button>
-                    <button class="mode" id="mode4" onclick="set_mode(4)">雨弹幕</button>
-                    <button class="mode" id="mode5" onclick="set_mode(5)">波粒</button>
-                    <button class="mode" id="mode6" onclick="set_mode(6)">重力</button>
-                    <button class="mode" id="mode7" onclick="set_mode(7)">暴雪</button>
-                    <button class="mode" id="mode8" onclick="set_mode(8)">Dream</button>
-                </div>
+                <button class="mode mode-campaign active" id="mode9" onclick="set_mode(9)" aria-pressed="true">★ 东方星蚀夜 ～ Frozen Astral Orrery</button>
+                <details id="other-modes">
+                    <summary>练习模式<span id="selected-mode"></span></summary>
+                    <div class="button-group mode-grid">
+                        <button class="mode" id="mode1" onclick="set_mode(1)">自机狙+随机弹</button>
+                        <button class="mode" id="mode2" onclick="set_mode(2)">随机弹</button>
+                        <button class="mode" id="mode3" onclick="set_mode(3)">泛狙</button>
+                        <button class="mode" id="mode4" onclick="set_mode(4)">雨弹幕</button>
+                        <button class="mode" id="mode5" onclick="set_mode(5)">波粒</button>
+                        <button class="mode" id="mode6" onclick="set_mode(6)">重力</button>
+                        <button class="mode" id="mode7" onclick="set_mode(7)">暴雪</button>
+                        <button class="mode" id="mode8" onclick="set_mode(8)">Dream</button>
+                    </div>
+                </details>
             </div>
             
             <div class="control-section control-input-section">
@@ -59,12 +63,12 @@
                     <button id="show_only" onclick="set_observe()">观察模式</button>
                     <button id="auto_play" onclick="set_autoplay()">自动模式</button>
                 </div>
-                <div class="control-hint" id="control_hint">键盘：Z 开始/射击/继续，方向键或 WASD 移动，Shift 精准移动，Esc 暂停。</div>
+                <div class="control-hint" id="control_hint">方向键选择，Z 确定，Esc 返回或打开暂停菜单。</div>
             </div>
             
             <div class="control-section">
                 <div class="section-title">系统信息</div>
-                <div id="info">待机中。选择弹幕模式后按 Z 开始。</div>
+                <div id="info" role="status">Cirno happy~</div>
             </div>
         </aside>
     </main>

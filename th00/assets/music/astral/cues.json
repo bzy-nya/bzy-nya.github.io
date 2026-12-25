@@ -1,0 +1,642 @@
+[
+  {
+    "id": "title",
+    "title": "东方星蚀夜",
+    "subtitle": "Frozen Astral Orrery",
+    "comment": "本想等北斗七星稍微转过去一点儿再动笔的。差点就交不了稿了（笑）。",
+    "bpm": 144,
+    "beatsPerBar": 4,
+    "file": "assets/music/astral/title.mp3",
+    "offsetSec": 0.0,
+    "loopStartSec": 13.333333333333334,
+    "loopEndSec": 100.0,
+    "totalBars": 60,
+    "sections": [
+      {
+        "name": "intro",
+        "startBar": 1,
+        "endBar": 9
+      },
+      {
+        "name": "theme",
+        "startBar": 9,
+        "endBar": 25
+      },
+      {
+        "name": "bridge",
+        "startBar": 25,
+        "endBar": 41
+      },
+      {
+        "name": "reprise",
+        "startBar": 41,
+        "endBar": 57
+      },
+      {
+        "name": "turnaround",
+        "startBar": 57,
+        "endBar": 61
+      }
+    ]
+  },
+  {
+    "id": "stage1",
+    "title": "雾之湖的逆星夜",
+    "subtitle": "Stars Underfoot",
+    "comment": "今晚连脚底下都是星星。难怪大妖精一直牵着琪露诺，怕她一头扎进天上去。",
+    "bpm": 144,
+    "beatsPerBar": 4,
+    "file": "assets/music/astral/stage1.mp3",
+    "offsetSec": 0.0,
+    "loopStartSec": 166.66666666666666,
+    "loopEndSec": 173.33333333333334,
+    "totalBars": 104,
+    "sections": [
+      {
+        "name": "intro",
+        "startBar": 1,
+        "endBar": 5
+      },
+      {
+        "name": "a1",
+        "startBar": 5,
+        "endBar": 21
+      },
+      {
+        "name": "a2",
+        "startBar": 21,
+        "endBar": 37
+      },
+      {
+        "name": "b",
+        "startBar": 37,
+        "endBar": 53
+      },
+      {
+        "name": "midboss",
+        "startBar": 53,
+        "endBar": 61
+      },
+      {
+        "name": "c",
+        "startBar": 61,
+        "endBar": 77
+      },
+      {
+        "name": "climax",
+        "startBar": 77,
+        "endBar": 101
+      },
+      {
+        "name": "outro_loop",
+        "startBar": 101,
+        "endBar": 105
+      }
+    ]
+  },
+  {
+    "id": "boss1",
+    "title": "提灯里的流星雨",
+    "subtitle": "A Firefly’s Catch",
+    "comment": "露璃说灯里有颗星老是撞玻璃。我觉得声音挺可爱的，就请它担任了伴奏。",
+    "bpm": 148,
+    "beatsPerBar": 4,
+    "file": "assets/music/astral/boss1.mp3",
+    "offsetSec": 0.0,
+    "loopStartSec": 6.486485260770975,
+    "loopEndSec": 136.21621315192743,
+    "totalBars": 84,
+    "sections": [
+      {
+        "name": "intro",
+        "startBar": 1,
+        "endBar": 5
+      },
+      {
+        "name": "a1",
+        "startBar": 5,
+        "endBar": 21
+      },
+      {
+        "name": "a2",
+        "startBar": 21,
+        "endBar": 37
+      },
+      {
+        "name": "b",
+        "startBar": 37,
+        "endBar": 53
+      },
+      {
+        "name": "c",
+        "startBar": 53,
+        "endBar": 69
+      },
+      {
+        "name": "climax",
+        "startBar": 69,
+        "endBar": 85
+      }
+    ]
+  },
+  {
+    "id": "stage2",
+    "title": "七色光的森林小径",
+    "subtitle": "A Prism in the Woods",
+    "comment": "森林上空其实没那么多星星。是我把同一句旋律折来折去，虚报了数目。",
+    "bpm": 152,
+    "beatsPerBar": 4,
+    "file": "assets/music/astral/stage2.mp3",
+    "offsetSec": 0.0,
+    "loopStartSec": 170.52632653061224,
+    "loopEndSec": 176.8421088435374,
+    "totalBars": 112,
+    "sections": [
+      {
+        "name": "intro",
+        "startBar": 1,
+        "endBar": 5
+      },
+      {
+        "name": "a1",
+        "startBar": 5,
+        "endBar": 21
+      },
+      {
+        "name": "a2",
+        "startBar": 21,
+        "endBar": 37
+      },
+      {
+        "name": "b",
+        "startBar": 37,
+        "endBar": 53
+      },
+      {
+        "name": "midboss",
+        "startBar": 53,
+        "endBar": 69
+      },
+      {
+        "name": "c",
+        "startBar": 69,
+        "endBar": 85
+      },
+      {
+        "name": "climax",
+        "startBar": 85,
+        "endBar": 109
+      },
+      {
+        "name": "outro_loop",
+        "startBar": 109,
+        "endBar": 113
+      }
+    ]
+  },
+  {
+    "id": "boss2",
+    "title": "万华镜中，哪一位是我？",
+    "subtitle": "A Thousand Dancing Partners",
+    "comment": "跟琉璃子跳舞，最麻烦的是每转一圈都得重新找一遍舞伴。",
+    "bpm": 156,
+    "beatsPerBar": 4,
+    "file": "assets/music/astral/boss2.mp3",
+    "offsetSec": 0.0,
+    "loopStartSec": 6.1538548752834465,
+    "loopEndSec": 135.38462585034014,
+    "totalBars": 88,
+    "sections": [
+      {
+        "name": "intro",
+        "startBar": 1,
+        "endBar": 5
+      },
+      {
+        "name": "a1",
+        "startBar": 5,
+        "endBar": 21
+      },
+      {
+        "name": "a2",
+        "startBar": 21,
+        "endBar": 37
+      },
+      {
+        "name": "b",
+        "startBar": 37,
+        "endBar": 53
+      },
+      {
+        "name": "c",
+        "startBar": 53,
+        "endBar": 69
+      },
+      {
+        "name": "climax",
+        "startBar": 69,
+        "endBar": 89
+      }
+    ]
+  },
+  {
+    "id": "stage3",
+    "title": "观星塔的螺旋阶梯",
+    "subtitle": "Stairway to Polaris",
+    "comment": "绕了一圈又回到原处，调倒是升高了。螺旋楼梯真是作曲家的好朋友啊。",
+    "bpm": 156,
+    "beatsPerBar": 4,
+    "file": "assets/music/astral/stage3.mp3",
+    "offsetSec": 0.0,
+    "loopStartSec": 166.15385487528346,
+    "loopEndSec": 178.46154195011337,
+    "totalBars": 116,
+    "sections": [
+      {
+        "name": "intro",
+        "startBar": 1,
+        "endBar": 9
+      },
+      {
+        "name": "a1",
+        "startBar": 9,
+        "endBar": 25
+      },
+      {
+        "name": "a2",
+        "startBar": 25,
+        "endBar": 41
+      },
+      {
+        "name": "b",
+        "startBar": 41,
+        "endBar": 57
+      },
+      {
+        "name": "midboss",
+        "startBar": 57,
+        "endBar": 69
+      },
+      {
+        "name": "c",
+        "startBar": 69,
+        "endBar": 85
+      },
+      {
+        "name": "climax",
+        "startBar": 85,
+        "endBar": 109
+      },
+      {
+        "name": "outro_loop",
+        "startBar": 109,
+        "endBar": 117
+      }
+    ]
+  },
+  {
+    "id": "boss3",
+    "title": "浑天仪的发条心脏",
+    "subtitle": "Clockwork Ephemeris",
+    "comment": "总觉得苍真的钟走得有点快，跟他合奏了一回，才知道拖拍的是我。",
+    "bpm": 160,
+    "beatsPerBar": 4,
+    "file": "assets/music/astral/boss3.mp3",
+    "offsetSec": 0.0,
+    "loopStartSec": 6.0,
+    "loopEndSec": 138.0,
+    "totalBars": 92,
+    "sections": [
+      {
+        "name": "intro",
+        "startBar": 1,
+        "endBar": 5
+      },
+      {
+        "name": "a1",
+        "startBar": 5,
+        "endBar": 21
+      },
+      {
+        "name": "a2",
+        "startBar": 21,
+        "endBar": 37
+      },
+      {
+        "name": "b",
+        "startBar": 37,
+        "endBar": 57
+      },
+      {
+        "name": "c",
+        "startBar": 57,
+        "endBar": 73
+      },
+      {
+        "name": "climax",
+        "startBar": 73,
+        "endBar": 93
+      }
+    ]
+  },
+  {
+    "id": "stage4",
+    "title": "鹊桥横渡九天风",
+    "subtitle": "A Bridge on the Wind",
+    "comment": "想让小号一口气吹到云海对岸。飞到半路才想起，吹小号的人可得换气呀。",
+    "bpm": 160,
+    "beatsPerBar": 4,
+    "file": "assets/music/astral/stage4.mp3",
+    "offsetSec": 0.0,
+    "loopStartSec": 168.0,
+    "loopEndSec": 174.0,
+    "totalBars": 116,
+    "sections": [
+      {
+        "name": "intro",
+        "startBar": 1,
+        "endBar": 9
+      },
+      {
+        "name": "a1",
+        "startBar": 9,
+        "endBar": 25
+      },
+      {
+        "name": "a2",
+        "startBar": 25,
+        "endBar": 41
+      },
+      {
+        "name": "b",
+        "startBar": 41,
+        "endBar": 57
+      },
+      {
+        "name": "midboss",
+        "startBar": 57,
+        "endBar": 73
+      },
+      {
+        "name": "c",
+        "startBar": 73,
+        "endBar": 89
+      },
+      {
+        "name": "climax",
+        "startBar": 89,
+        "endBar": 113
+      },
+      {
+        "name": "outro_loop",
+        "startBar": 113,
+        "endBar": 117
+      }
+    ]
+  },
+  {
+    "id": "boss4",
+    "title": "七夕，莫把今宵织尽",
+    "subtitle": "One Last Thread of Night",
+    "comment": "每拨一下弦，夜就短了一截。早知道茜在等人，就把这首曲子写慢些了。",
+    "bpm": 164,
+    "beatsPerBar": 4,
+    "file": "assets/music/astral/boss4.mp3",
+    "offsetSec": 0.0,
+    "loopStartSec": 11.707324263038549,
+    "loopEndSec": 140.48780045351475,
+    "totalBars": 96,
+    "sections": [
+      {
+        "name": "intro",
+        "startBar": 1,
+        "endBar": 9
+      },
+      {
+        "name": "a1",
+        "startBar": 9,
+        "endBar": 25
+      },
+      {
+        "name": "a2",
+        "startBar": 25,
+        "endBar": 41
+      },
+      {
+        "name": "b",
+        "startBar": 41,
+        "endBar": 57
+      },
+      {
+        "name": "c",
+        "startBar": 57,
+        "endBar": 73
+      },
+      {
+        "name": "climax",
+        "startBar": 73,
+        "endBar": 97
+      }
+    ]
+  },
+  {
+    "id": "stage5",
+    "title": "日蚀回廊",
+    "subtitle": "The Longest Shadow",
+    "comment": "走廊尽头的那圈光，走了半天也没见变大。倒是背后的低音越来越近了。",
+    "bpm": 166,
+    "beatsPerBar": 4,
+    "file": "assets/music/astral/stage5.mp3",
+    "offsetSec": 0.0,
+    "loopStartSec": 167.71083900226756,
+    "loopEndSec": 179.27709750566893,
+    "totalBars": 124,
+    "sections": [
+      {
+        "name": "intro",
+        "startBar": 1,
+        "endBar": 5
+      },
+      {
+        "name": "a1",
+        "startBar": 5,
+        "endBar": 21
+      },
+      {
+        "name": "a2",
+        "startBar": 21,
+        "endBar": 37
+      },
+      {
+        "name": "b",
+        "startBar": 37,
+        "endBar": 53
+      },
+      {
+        "name": "midboss",
+        "startBar": 53,
+        "endBar": 69
+      },
+      {
+        "name": "c",
+        "startBar": 69,
+        "endBar": 93
+      },
+      {
+        "name": "climax",
+        "startBar": 93,
+        "endBar": 117
+      },
+      {
+        "name": "outro_loop",
+        "startBar": 117,
+        "endBar": 125
+      }
+    ]
+  },
+  {
+    "id": "boss5",
+    "title": "吞日者的黑色光冠",
+    "subtitle": "Crown of Totality",
+    "comment": "我总觉得太阳被咬掉一口时，应该有声「咔嚓」。试了试，还是铜管比较有威严。",
+    "bpm": 168,
+    "beatsPerBar": 4,
+    "file": "assets/music/astral/boss5.mp3",
+    "offsetSec": 0.0,
+    "loopStartSec": 5.714285714285714,
+    "loopEndSec": 142.85714285714286,
+    "totalBars": 100,
+    "sections": [
+      {
+        "name": "intro",
+        "startBar": 1,
+        "endBar": 5
+      },
+      {
+        "name": "a1",
+        "startBar": 5,
+        "endBar": 21
+      },
+      {
+        "name": "a2",
+        "startBar": 21,
+        "endBar": 37
+      },
+      {
+        "name": "b",
+        "startBar": 37,
+        "endBar": 61
+      },
+      {
+        "name": "c",
+        "startBar": 61,
+        "endBar": 77
+      },
+      {
+        "name": "climax",
+        "startBar": 77,
+        "endBar": 101
+      }
+    ]
+  },
+  {
+    "id": "stage6",
+    "title": "天球殿的无尽回音",
+    "subtitle": "Where the Heavens Resound",
+    "comment": "管风琴的键早就松开了。还在响的那一半，就算是这座宫殿作的曲吧。",
+    "bpm": 168,
+    "beatsPerBar": 4,
+    "file": "assets/music/astral/stage6.mp3",
+    "offsetSec": 0.0,
+    "loopStartSec": 165.71428571428572,
+    "loopEndSec": 177.14285714285714,
+    "totalBars": 124,
+    "sections": [
+      {
+        "name": "intro",
+        "startBar": 1,
+        "endBar": 9
+      },
+      {
+        "name": "a1",
+        "startBar": 9,
+        "endBar": 25
+      },
+      {
+        "name": "a2",
+        "startBar": 25,
+        "endBar": 41
+      },
+      {
+        "name": "b",
+        "startBar": 41,
+        "endBar": 57
+      },
+      {
+        "name": "midboss",
+        "startBar": 57,
+        "endBar": 69
+      },
+      {
+        "name": "c",
+        "startBar": 69,
+        "endBar": 93
+      },
+      {
+        "name": "climax",
+        "startBar": 93,
+        "endBar": 117
+      },
+      {
+        "name": "outro_loop",
+        "startBar": 117,
+        "endBar": 125
+      }
+    ]
+  },
+  {
+    "id": "boss6",
+    "title": "苍穹尽头的延长记号",
+    "subtitle": "Fermata of the Spheres",
+    "comment": "原来这场异变只是穹音写下的一个延长记号。至于何时收手，指挥和两位妖精的意见似乎不大一致。",
+    "bpm": 174,
+    "beatsPerBar": 4,
+    "file": "assets/music/astral/boss6.mp3",
+    "offsetSec": 0.0,
+    "loopStartSec": 11.034489795918367,
+    "loopEndSec": 172.41378684807256,
+    "totalBars": 125,
+    "sections": [
+      {
+        "name": "intro",
+        "startBar": 1,
+        "endBar": 9
+      },
+      {
+        "name": "a1",
+        "startBar": 9,
+        "endBar": 25
+      },
+      {
+        "name": "a2",
+        "startBar": 25,
+        "endBar": 41
+      },
+      {
+        "name": "b",
+        "startBar": 41,
+        "endBar": 65
+      },
+      {
+        "name": "c",
+        "startBar": 65,
+        "endBar": 89
+      },
+      {
+        "name": "climax",
+        "startBar": 89,
+        "endBar": 126
+      }
+    ]
+  }
+]

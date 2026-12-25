@@ -202,6 +202,47 @@ export function getBulletSprite(renderCache, bullet, isDarkTheme) {
         ctx.beginPath();
         ctx.ellipse(0, 0, radius * 0.25, radius * 0.55, 0, 0, Math.PI * 2);
         ctx.fill();
+    } else if (bullet.sprite === 'star') {
+        ctx.translate(center, center);
+        ctx.strokeStyle = outlineColor;
+        ctx.lineWidth = Math.max(1.2, radius * 0.22);
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        for (let i = 0; i < 10; i++) {
+            const a = (i * Math.PI) / 5 - Math.PI / 2;
+            const rad = i % 2 === 0 ? radius * 1.25 : radius * 0.54;
+            const sx = Math.cos(a) * rad;
+            const sy = Math.sin(a) * rad;
+            if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+        }
+        ctx.closePath();
+        ctx.stroke();
+        ctx.fill();
+        ctx.fillStyle = style.coreColor;
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.max(1.4, radius * 0.36), 0, Math.PI * 2);
+        ctx.fill();
+    } else if (bullet.sprite === 'crystal') {
+        ctx.translate(center, center);
+        ctx.strokeStyle = outlineColor;
+        ctx.lineWidth = Math.max(1.2, radius * 0.24);
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(radius * 1.35, 0);
+        ctx.lineTo(0, radius * 0.72);
+        ctx.lineTo(-radius * 1.35, 0);
+        ctx.lineTo(0, -radius * 0.72);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.fill();
+        ctx.fillStyle = style.coreColor;
+        ctx.beginPath();
+        ctx.moveTo(radius * 0.65, 0);
+        ctx.lineTo(0, radius * 0.34);
+        ctx.lineTo(-radius * 0.65, 0);
+        ctx.lineTo(0, -radius * 0.34);
+        ctx.closePath();
+        ctx.fill();
     } else {
         ctx.strokeStyle = outlineColor;
         ctx.lineWidth = Math.max(1.2, radius * 0.22);

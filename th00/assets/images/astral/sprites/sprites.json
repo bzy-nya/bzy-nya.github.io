@@ -1,0 +1,107 @@
+{
+  "daiyousei_player": {
+    "image": "sprites/daiyousei_player.png",
+    "frameW": 32,
+    "frameH": 45,
+    "originX": 11,
+    "originY": 16,
+    "groups": 3,
+    "frames": 8
+  },
+  "ruri": {
+    "image": "sprites/pixel/ruri.png",
+    "frameW": 48,
+    "frameH": 48,
+    "rows": {
+      "idle": 0,
+      "leanLeft": 1,
+      "left": 2,
+      "leanRight": 3,
+      "right": 4,
+      "cast": 5,
+      "castLeft": 6,
+      "castRight": 7
+    },
+    "frames": 8
+  },
+  "ruriko": {
+    "image": "sprites/pixel/ruriko.png",
+    "frameW": 48,
+    "frameH": 48,
+    "rows": {
+      "idle": 0,
+      "leanLeft": 1,
+      "left": 2,
+      "leanRight": 3,
+      "right": 4,
+      "cast": 5,
+      "castLeft": 6,
+      "castRight": 7
+    },
+    "frames": 8
+  },
+  "souma": {
+    "image": "sprites/pixel/souma.png",
+    "frameW": 48,
+    "frameH": 48,
+    "rows": {
+      "idle": 0,
+      "leanLeft": 1,
+      "left": 2,
+      "leanRight": 3,
+      "right": 4,
+      "cast": 5,
+      "castLeft": 6,
+      "castRight": 7
+    },
+    "frames": 8
+  },
+  "akane": {
+    "image": "sprites/pixel/akane.png",
+    "frameW": 48,
+    "frameH": 48,
+    "rows": {
+      "idle": 0,
+      "leanLeft": 1,
+      "left": 2,
+      "leanRight": 3,
+      "right": 4,
+      "cast": 5,
+      "castLeft": 6,
+      "castRight": 7
+    },
+    "frames": 8
+  },
+  "yura": {
+    "image": "sprites/pixel/yura.png",
+    "frameW": 48,
+    "frameH": 48,
+    "rows": {
+      "idle": 0,
+      "leanLeft": 1,
+      "left": 2,
+      "leanRight": 3,
+      "right": 4,
+      "cast": 5,
+      "castLeft": 6,
+      "castRight": 7
+    },
+    "frames": 8
+  },
+  "sorane": {
+    "image": "sprites/pixel/sorane.png",
+    "frameW": 48,
+    "frameH": 48,
+    "rows": {
+      "idle": 0,
+      "leanLeft": 1,
+      "left": 2,
+      "leanRight": 3,
+      "right": 4,
+      "cast": 5,
+      "castLeft": 6,
+      "castRight": 7
+    },
+    "frames": 8
+  }
+}

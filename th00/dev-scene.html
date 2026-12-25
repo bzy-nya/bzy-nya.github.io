@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>东方星蚀夜 · 场景预览</title>
+<style>
+:root { color-scheme:dark; color:#f1eef9; background:#080d19; font:15px/1.6 -apple-system,"PingFang SC",sans-serif }
+* { box-sizing:border-box }
+body { margin:0; min-height:100svh; display:grid; align-items:center }
+main { margin:1.5rem auto; display:grid; grid-template-columns:min(56vw,68svh,600px) 286px; gap:clamp(18px,4vw,60px); align-items:center }
+canvas { display:block; width:100%; height:auto; box-shadow:0 12px 64px #01030a }
+h1 { margin:.25rem 0 1.15rem; font:600 1.9rem/1.45 "Songti SC",serif; letter-spacing:.08em }
+nav,footer { display:flex; flex-wrap:wrap; gap:.3rem; margin:.6rem 0 1.3rem }
+#shots { display:grid; grid-template-columns:repeat(5,1fr); font-size:14px }
+#shots a { padding:.42rem .08rem; white-space:nowrap }
+#sequence { display:block; font-size:.94rem }
+footer button { flex:1 }
+p,small { color:#abbad1 }
+small { font:12px/1.55 ui-monospace,monospace; text-transform:uppercase; letter-spacing:.13em }
+button,a { cursor:pointer; padding:.28rem .65rem; border:1px solid #333f57; background:transparent; color:#c7d4ee; font:inherit; border-radius:4px; text-decoration:none }
+a { flex:1; text-align:center }
+button:hover,a:hover { color:white; background:#202c40 }
+[aria-pressed=true],[aria-current] { color:#ffe2a6; background:#302629; border-color:#96704d }
+button:focus-visible,a:focus-visible { outline:2px solid #ffe2a6 }
+#info { font:13px/1.5 ui-monospace,monospace; color:#ddc697 }
+#title { font-weight:550; margin:0 0 .4rem; font-size:1.14rem }
+footer { margin-top:1rem; border-top:1px solid #27334e; padding-top:1rem }
+@media(max-width:740px) {
+ main { display:flex; flex-direction:column; gap:1rem; margin:1rem auto; width:94%; }
+ canvas { max-width:min(47svh,100%); } aside { width:min(100%,480px) }
+ h1 { font-size:1.4rem; margin:.15rem 0 .55rem } nav,footer { margin:.3rem 0 .65rem }
+}
+</style>
+</head>
+<body>
+<main>
+<canvas id="c" width="600" height="800" aria-label="关卡实时三维背景"></canvas>
+<aside>
+<small>Frozen Astral Orrery　／　Stage View</small>
+<h1>东方星蚀夜</h1>
+<div id="title"></div>
+<nav id="stages" aria-label="选择关卡"></nav>
+<small>镜头段落</small>
+<nav id="shots" aria-label="选择乐段"></nav>
+<a id="sequence"></a>
+<p id="info" role="status">正在加载场景…</p>
+<footer><button id="pause">暂停</button><button id="effect">演出</button><button id="audio" aria-pressed="false">音乐</button></footer>
+<p>选择乐段可单独查看镜头。连播时镜头按曲谱切换。点「音乐」播放原曲，点中间的按钮触发弹幕对应的场景效果。</p>
+<a href="./">进入游戏</a>
+</aside>
+</main>
+<script type="module">
+// Direct snapshot links still work, e.g. ?stage=3&sec=climax&frames=941
+import { advanceStageScene, renderStageScene, prepareStageScene, resetStageScene } from './js/campaign/scenes3d.js';
+import { A } from './js/campaign/assets.js';
+import { STAGE_INFO } from './js/campaign/story.js';
+import * as music from './js/campaign/music.js';
+const $ = id => document.getElementById(id);
+const q = new URLSearchParams(location.search);
+const n = Number(q.get('stage')) in STAGE_INFO ? Number(q.get('stage')) : 2;
+const sections = {intro:'序奏',a1:'主旋律',a2:'变奏',b:'过渡',midboss:'中首领',c:'后半',climax:'高潮',outro_loop:'登场',boss:'决战',clear:'尾声'};
+const sec = Object.hasOwn(sections,q.get('sec')) || q.get('sec')==='title' ? q.get('sec') : 'intro';
+const sequence=q.get('flow')==='1' && !['boss','clear','title'].includes(sec);
+let active=sec;
+const g = $('c').getContext('2d');
+const stages = STAGE_INFO[n];
+$('title').textContent = stages.title;
+function link(id,i,s,label,current) {
+    const a=document.createElement('a');
+    a.href='?stage='+i+'&sec='+s+'&live=1';
+    if(id==='stages'&&sequence)a.href+='&flow=1';
+    a.dataset.sec=s;
+    if(current) a.setAttribute('aria-current','page');
+    a.textContent=label;
+    $(id).append(a);
+}
+for(let i=1;i<=6;i++) link('stages',i,sec,'0'+i,i===n);
+for(const [id,label] of Object.entries(sections)) link('shots',n,id,label,sec===id);
+$('sequence').textContent=sequence?'从序奏重新连播':'连播全部道中乐段';
+$('sequence').href='?stage='+n+'&sec=intro&flow=1&live=1';
+const effects = [null,'逆星','分光','停摆','飞鹊','全食','延长音'];
+$('effect').textContent=effects[n];
+const cues=await (await fetch('assets/music/astral/cues.json')).json();
+for(const c of cues) A.cues[c.id]=c;
+const track=sec==='boss'||sec==='clear'?stages.boss:sec==='title'?'title':stages.stage;
+const cue=music.cueOf(track), bpb=cue.beatsPerBar;
+const startBar=music.section(track,sec)?.startBar ?? 1;
+const first=(startBar-1)*bpb, frameBeat=cue.bpm/3600;
+const startSec=music.timeOfBar(track,startBar);
+await prepareStageScene(n);
+resetStageScene(n);
+let frame=0, events=[], releaseAt=Infinity, playing=q.has('live') ? q.get('live')!=='0' : !q.has('frames');
+let sound=false, last=performance.now(), elapsed=0, stamp=0, count=0;
+function advance(){
+    const bp=first+frame*frameBeat;
+    let startBeat=first;
+    if(sequence){
+        const part=cue.sections.find(s=>bp<(s.endBar-1)*bpb)??cue.sections.at(-1);
+        startBeat=(part.startBar-1)*bpb;
+        if(part.name!==active){
+            active=part.name;
+            for(const a of $('shots').children){
+                if(a.dataset.sec===active)a.setAttribute('aria-current','page');
+                else a.removeAttribute('aria-current');
+            }
+        }
+    }
+    if(bp>=releaseAt) {
+        events.push({name:n===3?'tick':'resume'});
+        releaseAt=Infinity;
+    }
+    advanceStageScene(n,frame++,{sec:active,bp,bpb,startBeat,events});
+    events=[];
+}
+function paint(){
+    renderStageScene(g,n,frame-1);
+    $('pause').textContent=playing?'暂停':'继续';
+}
+function status(fps){
+    $('info').textContent=cue.bpm+' BPM　'+frame+' 帧'+(fps?'　'+fps+' FPS':'');
+}
+const frames=Math.min(24000,Math.max(1,Math.floor(+q.get('frames')||1)));
+for(let i=0;i<frames;i++) advance();
+paint(); status();
+document.title=q.has('frames')&&!playing?'done':stages.title+' · 场景预览';
+function playback(on){
+    playing=on;
+    if(sound)on?music.resumeTrack():music.pauseTrack();
+    last=performance.now();
+    paint();status();
+}
+$('pause').onclick=()=>playback(!playing);
+$('effect').onclick=()=>{
+    events.push([{},{name:'rise',n:56},{name:'prism',x:460},{name:'freeze'},
+        {name:'magpie',dir:1,screenY:305,speed:3.3},{name:'totality'},
+        {name:'fermata',frames:Math.ceil(2/frameBeat)}][n]);
+    if(n===3||n===6) releaseAt=first+frame*frameBeat+(n===3?1:2);
+    if(!playing)playback(true);
+};
+$('audio').onclick=()=>{
+    sound=!sound;
+    $('audio').setAttribute('aria-pressed',String(sound));
+    if(sound){
+        music.unlockAudio();
+        music.playTrack(track,{fromSec:startSec+frame/60});
+        if(!playing)playback(true);
+    }else music.stopTrack(.1);
+};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)playback(false)});
+function loop(now){
+    if(playing){
+        elapsed+=Math.max(0,Math.min(.1,(now-last)/1000));
+        const steps=sound?Math.round((music.time()-startSec)*60)-frame:Math.floor(elapsed*60);
+        if(steps>0){
+            for(let i=0;i<Math.min(steps,60);i++)advance();
+            elapsed=sound?0:elapsed-steps/60;
+            paint();count++;
+        }
+        if(now-stamp>=1000){status(Math.round(count*1000/(now-stamp)));stamp=now;count=0}
+    }
+    last=now;
+    requestAnimationFrame(loop);
+}
+stamp=last=performance.now();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

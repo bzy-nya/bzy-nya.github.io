@@ -1,0 +1,287 @@
+{
+  "image": "effects.png",
+  "frames": {
+    "bossCircle": {
+      "x": 4,
+      "y": 4,
+      "w": 256,
+      "h": 256,
+      "cx": 128,
+      "cy": 128
+    },
+    "bossAura": {
+      "x": 266,
+      "y": 2,
+      "w": 128,
+      "h": 128,
+      "cx": 64,
+      "cy": 64
+    },
+    "spellOverlay": {
+      "x": 398,
+      "y": 2,
+      "w": 128,
+      "h": 128,
+      "cx": 64,
+      "cy": 64
+    },
+    "playerDeath": {
+      "x": 266,
+      "y": 134,
+      "w": 128,
+      "h": 128,
+      "cx": 64,
+      "cy": 64
+    },
+    "bombFlash": {
+      "x": 398,
+      "y": 134,
+      "w": 128,
+      "h": 128,
+      "cx": 64,
+      "cy": 64
+    },
+    "enemyDeath.0": {
+      "x": 535,
+      "y": 2,
+      "w": 64,
+      "h": 64,
+      "cx": 32,
+      "cy": 32
+    },
+    "graze.0": {
+      "x": 532,
+      "y": 138,
+      "w": 32,
+      "h": 32,
+      "cx": 16,
+      "cy": 16
+    },
+    "enemyDeath.1": {
+      "x": 601,
+      "y": 2,
+      "w": 64,
+      "h": 64,
+      "cx": 32,
+      "cy": 32
+    },
+    "graze.1": {
+      "x": 566,
+      "y": 138,
+      "w": 32,
+      "h": 32,
+      "cx": 16,
+      "cy": 16
+    },
+    "enemyDeath.2": {
+      "x": 667,
+      "y": 2,
+      "w": 64,
+      "h": 64,
+      "cx": 32,
+      "cy": 32
+    },
+    "graze.2": {
+      "x": 600,
+      "y": 138,
+      "w": 32,
+      "h": 32,
+      "cx": 16,
+      "cy": 16
+    },
+    "enemyDeath.3": {
+      "x": 733,
+      "y": 2,
+      "w": 64,
+      "h": 64,
+      "cx": 32,
+      "cy": 32
+    },
+    "graze.3": {
+      "x": 634,
+      "y": 138,
+      "w": 32,
+      "h": 32,
+      "cx": 16,
+      "cy": 16
+    },
+    "enemyDeath.4": {
+      "x": 535,
+      "y": 68,
+      "w": 64,
+      "h": 64,
+      "cx": 32,
+      "cy": 32
+    },
+    "graze.4": {
+      "x": 668,
+      "y": 138,
+      "w": 32,
+      "h": 32,
+      "cx": 16,
+      "cy": 16
+    },
+    "enemyDeath.5": {
+      "x": 601,
+      "y": 68,
+      "w": 64,
+      "h": 64,
+      "cx": 32,
+      "cy": 32
+    },
+    "graze.5": {
+      "x": 702,
+      "y": 138,
+      "w": 32,
+      "h": 32,
+      "cx": 16,
+      "cy": 16
+    },
+    "enemyDeath.6": {
+      "x": 667,
+      "y": 68,
+      "w": 64,
+      "h": 64,
+      "cx": 32,
+      "cy": 32
+    },
+    "graze.6": {
+      "x": 736,
+      "y": 138,
+      "w": 32,
+      "h": 32,
+      "cx": 16,
+      "cy": 16
+    },
+    "enemyDeath.7": {
+      "x": 733,
+      "y": 68,
+      "w": 64,
+      "h": 64,
+      "cx": 32,
+      "cy": 32
+    },
+    "graze.7": {
+      "x": 770,
+      "y": 138,
+      "w": 32,
+      "h": 32,
+      "cx": 16,
+      "cy": 16
+    },
+    "focusRing": {
+      "x": 541,
+      "y": 182,
+      "w": 64,
+      "h": 64,
+      "cx": 32,
+      "cy": 32
+    },
+    "hitbox": {
+      "x": 622,
+      "y": 206,
+      "w": 16,
+      "h": 16,
+      "cx": 8,
+      "cy": 8
+    },
+    "option.cirno.0": {
+      "x": 668,
+      "y": 188,
+      "w": 16,
+      "h": 16,
+      "cx": 8,
+      "cy": 8
+    },
+    "option.daiyousei.0": {
+      "x": 668,
+      "y": 224,
+      "w": 16,
+      "h": 16,
+      "cx": 8,
+      "cy": 8
+    },
+    "option.cirno.1": {
+      "x": 700,
+      "y": 188,
+      "w": 16,
+      "h": 16,
+      "cx": 8,
+      "cy": 8
+    },
+    "option.daiyousei.1": {
+      "x": 700,
+      "y": 224,
+      "w": 16,
+      "h": 16,
+      "cx": 8,
+      "cy": 8
+    },
+    "option.cirno.2": {
+      "x": 732,
+      "y": 188,
+      "w": 16,
+      "h": 16,
+      "cx": 8,
+      "cy": 8
+    },
+    "option.daiyousei.2": {
+      "x": 732,
+      "y": 224,
+      "w": 16,
+      "h": 16,
+      "cx": 8,
+      "cy": 8
+    },
+    "option.cirno.3": {
+      "x": 764,
+      "y": 188,
+      "w": 16,
+      "h": 16,
+      "cx": 8,
+      "cy": 8
+    },
+    "option.daiyousei.3": {
+      "x": 764,
+      "y": 224,
+      "w": 16,
+      "h": 16,
+      "cx": 8,
+      "cy": 8
+    }
+  },
+  "animations": {
+    "enemyDeath": [
+      "enemyDeath.0",
+      "enemyDeath.1",
+      "enemyDeath.2",
+      "enemyDeath.3",
+      "enemyDeath.4",
+      "enemyDeath.5",
+      "enemyDeath.6",
+      "enemyDeath.7"
+    ],
+    "graze": [
+      "graze.0",
+      "graze.1",
+      "graze.2",
+      "graze.3",
+      "graze.4",
+      "graze.5",
+      "graze.6",
+      "graze.7"
+    ],
+    "option.cirno": [
+      "option.cirno.0",
+      "option.cirno.1",
+      "option.cirno.2",
+      "option.cirno.3"
+    ],
+    "option.daiyousei": [
+      "option.daiyousei.0",
+      "option.daiyousei.1",
+      "option.daiyousei.2",
+      "option.daiyousei.3"
+    ]
+  }
+}
