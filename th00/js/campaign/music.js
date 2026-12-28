@@ -135,17 +135,21 @@ function startSource(fadeIn) {
     cur.silent = false;
 }
 
-export async function playTrack(id, { fadeIn = 0.04, fromSec = 0, preview = false } = {}) {
+export async function playTrack(id, { fadeIn = 0.04, fromSec = 0, preview = false, waitForBuffer = false } = {}) {
     stopTrack(preview || cur?.preview ? 0.05 : 0.3);
     const token = {};
     cur = {
         id, cue: cueOf(id), token, buffer: null, src: null, gain: null,
-        base: fromSec, startAt: 0, paused: false, silent: true, preview,
+        base: fromSec, startAt: 0, paused: false, silent: true, preview, waitForBuffer,
         silentStart: performance.now() / 1000
     };
     const buffer = await preloadTrack(id, preview);
     if (!cur || cur.token !== token) return;
-    if (!buffer) { cur.failed = true; return; }
+    if (!buffer) {
+        cur.failed = true;
+        if (cur.waitForBuffer) cur.silentStart = performance.now() / 1000;
+        return;
+    }
     cur.base = time();
     cur.buffer = buffer;
     if (!cur.paused) startSource(fadeIn);
@@ -186,9 +190,9 @@ export function resumeTrack() {
 // Monotonic seconds on the track timeline (loops keep counting forward).
 export function time() {
     if (!cur) return 0;
-    // Gameplay keeps its clock even without audio. In the Music Room wait
-    // for the decode so a slow load never skips the introduction.
-    if (cur.paused || (cur.preview && !cur.buffer)) return cur.base;
+    // Spell practice and Music Room preserve the intro across a slow decode.
+    // If practice audio fails, the silent gameplay clock still takes over.
+    if (cur.paused || (!cur.buffer && (cur.preview || (cur.waitForBuffer && !cur.failed)))) return cur.base;
     if (cur.silent || !cur.src) return cur.base + (performance.now() / 1000 - cur.silentStart);
     return cur.base + Math.max(0, ctx.currentTime - cur.startAt);
 }

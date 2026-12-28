@@ -238,6 +238,7 @@ function startRun(R, stageN, card = null) {
     const d = m.diff;
     R.run = {
         teamId, team, players, d, practice: m.practice, card,
+        keepCardMusic: !!card && R.run?.card === card && music.currentTrackId() === card.trackId && !music.playback().failed,
         stageN: 0,
         score: 0,
         lives: card ? 0 : m.practice ? 7 : [4, 3, 3, 3][d] - 1,
@@ -305,11 +306,12 @@ function beginStage(R, n) {
     });
     // Keep beat zero and the opening shot together even on a cold cache.
     // Enter on a game tick so an old load cannot restart a paused/ended run.
-    run.preparing = !stageSceneReady(n);
-    if (run.preparing) {
+    run.preparing = stageSceneReady(n) ? null : 'scene';
+    if (!run.preparing) startEncounter(R);
+    else if (!run.keepCardMusic) {
         music.stopTrack();
         music.preloadTrack(run.trackId);
-    } else startEncounter(R);
+    }
     if (run.card) return;
     music.preloadTrack(info.boss);
     // build event list on the stage theme timeline
@@ -331,16 +333,26 @@ function beginStage(R, n) {
 function startEncounter(R) {
     const run = R.run;
     const { card, trackId } = run;
-    run.preparing = false;
+    if (card && run.preparing !== 'music') {
+        // Don't spend the spell timer while the intro is still decoding.
+        if (!run.keepCardMusic) music.playTrack(trackId, { waitForBuffer: true });
+        if (music.playback().loading) {
+            run.preparing = 'music';
+            return;
+        }
+    }
+    run.preparing = null;
     if (!card) {
         music.playTrack(trackId);
         return;
     }
-    // Play one genuine phase, including its init events. Midboss cards keep
-    // their HP scaling but get their full timer without an interlude deadline.
-    const bar = music.section(trackId, card.section)?.startBar ?? 1;
-    run.bp = (bar - 1) * music.cueOf(trackId).beatsPerBar;
-    music.playTrack(trackId, { fromSec: music.timeOfBar(trackId, bar) });
+    // Both retry menus keep the same clock. A pickup already heard during
+    // the result screen must not fire again on the first tick of the retry.
+    if (run.keepCardMusic) {
+        run.bp = Math.max(0, music.beatPosition());
+        run.lastBeat = Math.floor(run.bp);
+        run.lastHalf = Math.floor(run.bp * 2);
+    }
     run.phase = 'boss';
     run.assisted = R.game.settings.autoplay || R.game.settings.observer;
     const def = BOSSES[run.info.bossId];
@@ -363,7 +375,6 @@ function finishCard(R, outcome) {
     run.spellDec.failed = outcome !== 'capture';
     R.state = 'cardResult';
     R.menu.t = 0;
-    music.stopTrack(.5);
     sfx(outcome === 'capture' ? 'cancel' : outcome === 'hit' ? 'playerDie' : 'enemyDie', R.frame);
 }
 
@@ -768,7 +779,8 @@ export function astralTick(R, keys, lag = 0) {
     if (R.state !== 'play') {
         menuTick(R);
     } else if (R.run.preparing) {
-        if (stageSceneReady(R.run.stageN)) startEncounter(R);
+        const ready = R.run.preparing === 'music' ? !music.playback()?.loading : stageSceneReady(R.run.stageN);
+        if (ready) startEncounter(R);
     } else {
         playTick(R, lag);
     }

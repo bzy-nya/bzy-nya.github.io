@@ -122,6 +122,31 @@ try {
     await music.playTrack('boss4');
     now += 6;
     assert.equal(music.time(), 6, 'The silent gameplay clock must still advance');
+
+    // Spell practice preserves the full intro even on a cold cache, but
+    // still loops like gameplay and can resume in the middle of a loop.
+    fail = null;
+    delays.set('boss6', null);
+    const loading = music.playTrack('boss6', { waitForBuffer: true });
+    now += 3;
+    assert.equal(music.time(), 0);
+    delays.get('boss6')();
+    await loading;
+    assert.deepEqual(starts.at(-1), { id: 'boss6', offset: 0 });
+    now += A.cues.boss6.loopEndSec + 2;
+    music.pauseTrack();
+    const resumeAt = music.playback().position;
+    const beat = music.beatPosition();
+    assert.ok(resumeAt < A.cues.boss6.loopEndSec);
+    now += 8;
+    music.resumeTrack();
+    assert.equal(music.beatPosition(), beat);
+    assert.deepEqual(starts.at(-1), { id: 'boss6', offset: resumeAt });
+
+    fail = 'boss4';
+    await music.playTrack('boss4', { waitForBuffer: true });
+    now += 1;
+    assert.equal(music.time(), 1, 'A failed spell track must not stall the fight');
 } finally {
     console.warn = warn;
 }

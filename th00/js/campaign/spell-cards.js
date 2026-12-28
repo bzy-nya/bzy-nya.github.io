@@ -5,26 +5,13 @@ import { BOSSES } from './stages.js';
 import { CAST, STAGE_INFO } from './story.js';
 import { HAN } from './typography.js';
 
-const bossSections = {
-    2: ['a1', 'climax'],
-    3: ['a1', 'b', 'climax'],
-    4: ['a1', 'b', 'c', 'climax']
-};
 let number = 0;
 export const CARD_PAGES = Object.entries(STAGE_INFO).map(([stage, info]) => {
     const def = BOSSES[info.bossId];
-    const spells = def.phases.filter(p => p.kind === 'spell');
-    const page = [];
-    function add(phase, mid, section) {
-        page.push({
-            stageN: Number(stage), phase, mid, number: ++number,
-            trackId: mid ? info.stage : info.boss, section,
-            id: def.id + ':' + phase.name
-        });
-    }
-    for (const phase of def.midboss) if (phase.kind === 'spell') add(phase, true, 'midboss');
-    spells.forEach((phase, i) => add(phase, false, bossSections[spells.length]?.[i] ?? 'a1'));
-    return page;
+    return [...def.midboss, ...def.phases].filter(phase => phase.kind === 'spell').map(phase => ({
+        stageN: Number(stage), phase, mid: def.midboss.includes(phase), number: ++number,
+        trackId: info.boss, id: def.id + ':' + phase.name
+    }));
 });
 
 export function selectedCard(m) {

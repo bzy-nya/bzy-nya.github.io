@@ -27,6 +27,8 @@ The game now loads through a single ES module entry:
 
 Choose **Spell Cards** on the campaign title screen, then pick a difficulty and team. Use ←/→ to switch stages, ↑/↓ to select a card and Z or Enter to start. You can also click a stage tab and then a card. All 22 cards are available, including midboss spells.
 
+Selecting a card starts the stage's boss theme from the beginning. Music keeps playing on the result screen. Retrying there keeps the current beat, and retrying from the pause menu resumes from the paused position. Returning to the list restores the title theme.
+
 An attempt starts at full power with no extra lives or bombs. A hit ends the attempt for the whole team. Retry the same card or return to its list from the result screen or the pause menu. Completed manual attempts are saved by card and difficulty in `astral.cards`. Autoplay and observer runs are excluded. The campaign high score and spell history are separate.
 
 ## Music Room

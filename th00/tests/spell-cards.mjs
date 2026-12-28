@@ -24,10 +24,8 @@ for (const [i, page] of CARD_PAGES.entries()) {
         assert.equal(card.stageN, i + 1);
         assert.equal(card.phase, spells[index], 'Practice must use the live campaign phase');
         assert.equal(card.mid, boss.midboss.includes(card.phase));
-        assert.equal(card.trackId, card.mid ? info.stage : info.boss);
-        const track = cues.find(c => c.id === card.trackId);
-        assert.ok(track.sections.some(s => s.name === card.section), card.phase.name);
-        if (card.mid) assert.equal(card.section, 'midboss');
+        assert.equal(card.trackId, info.boss, card.phase.name);
+        assert.ok(cues.find(c => c.id === card.trackId)?.file, card.phase.name);
     }
 }
 
@@ -90,4 +88,4 @@ assert.equal(R.state, 'title');
 astralMenuInput(R, null, { x: 448, y: 556 });
 assert.equal(R.state, 'diff');
 assert.ok(menu.practice && !menu.spells);
-console.log('Spell Cards passed: six stage labels, 22 campaign spells, track sections and menu navigation.');
+console.log('Spell Cards passed: six stage labels, 22 campaign spells, boss themes and menu navigation.');
