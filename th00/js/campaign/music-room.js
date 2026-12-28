@@ -238,8 +238,6 @@ function controls(g, r, p) {
         }
         g.restore();
     }
-    text(g, '↑↓ 选曲　 Z 播放　 空格 暂停 / 继续　 ← → 快退 / 快进　 − ＋ 音量',
-        300, 779, '14px ' + HAN, ICE, 'center');
 }
 
 export function renderRoom(R, g) {

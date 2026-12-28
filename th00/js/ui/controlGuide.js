@@ -29,10 +29,15 @@ function frame(x, y, w, h) {
 // All text is from the fixed binding lists below. A colour on the legend
 // corresponds to the same group of keys on the board.
 function binding(x, y, key, action, tone = '') {
-    const w = Math.max(21, [...key].reduce((n, c) => n + (c.charCodeAt(0) > 127 ? 13 : 8), 9));
-    return `<g class="legend ${tone}"><rect class="surface" x="${x}" y="${y - 10}" width="${w}" height="19" rx="3"/>
-        ${label(x + w / 2, y + .5, key, 12, 'middle', 'key-face')}
-        ${label(x + w + 6, y, action, 14, 'start')}</g>`;
+    const keys = Array.isArray(key) ? key : [key];
+    const caps = keys.map(k => {
+        const w = keys.length === 4 ? 17 : Math.max(21, [...k].reduce((n, c) => n + (c.charCodeAt(0) > 127 ? 13 : 8), 9));
+        const face = `<rect class="surface" x="${x}" y="${y - 10}" width="${w}" height="19" rx="3"/>
+            ${label(x + w / 2, y + .5, k, 12, 'middle', 'key-face')}`;
+        x += w + 3;
+        return face;
+    }).join('');
+    return `<g class="legend ${tone}">${caps}${label(x + 3, y, action, 14, 'start')}</g>`;
 }
 
 function keyboard(campaign, auto, music) {
@@ -55,17 +60,17 @@ function keyboard(campaign, auto, music) {
         + arrows(257, 63);
     if (music) {
         svg += cap(255, 36, 25, '−', 189) + cap(284, 36, 25, '+', 187) + cap(313, 36, 36, '↵', 13);
-        return svg + binding(3,143,'↑↓','选曲','motion') + binding(117,143,'Z','播放','action')
+        return svg + binding(3,143,['↑','↓'],'选曲','motion') + binding(117,143,'Z','播放','action')
             + binding(222,143,'Space','暂停 / 继续','modifier')
-            + binding(3,168,'←→','进度','motion') + binding(117,168,'−+','音量') + binding(222,168,'L','循环方式','modifier');
+            + binding(3,168,['←','→'],'进度','motion') + binding(117,168,['−','+'],'音量') + binding(222,168,'L','循环方式','modifier');
     }
     svg += cap(255, 36, 94, 'Enter', campaign ? 13 : 0)
-        + binding(3,143,auto ? '←↑↓→' : 'WASD','移动','motion') + binding(137,143,'Shift','低速','modifier')
+        + binding(3,143,auto ? ['←','↑','↓','→'] : [...movement],'移动','motion') + binding(137,143,'Shift','低速','modifier')
         + binding(252,143,'Esc', campaign ? '返回/暂停' : '暂停')
         + binding(3,168,'Z', auto ? '射击' : '开始 / 射击','action');
     if (auto) svg += label(137,168,'亮起的键为 AI 当前操作',14,'start','ai-mark');
     else if (combat) svg += binding(137,168,'X','符卡','action') + binding(252,168,'C','特技','action');
-    else svg += binding(137,168,'←↑↓→','移动','motion');
+    else svg += binding(137,168,['←','↑','↓','→'],'移动','motion');
     return svg;
 }
 
@@ -118,10 +123,10 @@ function pair() {
         + row('XC', 73, 66, 'action') + arrows(145,39,21)
         + label(179,22,'1P',16,'middle','p1-ink')
         + `<g transform="translate(245 0) scale(.61)">${mouse()}</g>` + label(334,23,'2P',16,'middle','p2-ink')
-        + binding(3,119,'WASD','移动','motion') + binding(116,119,'X','符卡','action')
-        + binding(3,143,'Shift/Q','低速','modifier') + binding(116,143,'C','冻结','action')
+        + binding(3,119,['W','A','S','D'],'移动','motion') + binding(116,119,'X','符卡','action')
+        + binding(3,143,['Shift','Q'],'低速','modifier') + binding(116,143,'C','冻结','action')
         + binding(233,119,'左键','低速','action') + binding(233,143,'右键','瞬移','motion')
-        + binding(233,167,'中键/空格','符卡','modifier') + label(98,168,'双方自动射击',14);
+        + binding(233,167,['中键','空格'],'符卡','modifier') + label(98,168,'双方自动射击',14);
 }
 
 function duoAI() {

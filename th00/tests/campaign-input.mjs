@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { astralMenuInput, astralResume } from '../js/campaign/controller.js';
 import { CHARS, createPlayer, readInput, updatePlayer } from '../js/campaign/player.js';
+import { createControlGuide } from '../js/ui/controlGuide.js';
 
 const player = () => createPlayer(1, 'cirno', 'daiyousei', 300, 600);
 const pad = (axes, ...buttons) => ({
@@ -98,6 +99,8 @@ const pad = (axes, ...buttons) => ({
     click(530, 665);
     assert.equal(R.menu.team, 0);
     click(550, 783);
+    assert.equal(R.state, 'team', 'The old footer must not have an invisible back button');
+    click(550, 46);
     assert.equal(R.state, 'diff');
     R.state = 'play';
     R.run = { phase: 'over', overCursor: 1, players: [], continues: 0 };
@@ -111,4 +114,15 @@ const pad = (axes, ...buttons) => ({
     assert.equal(R.state, 'title');
 }
 
-console.log('Campaign keyboard, pointer, controller and menu checks passed.');
+{
+    const root = { dataset: {}, classList: { toggle() {} }, querySelectorAll: () => [] };
+    const update = createControlGuide(root);
+    const game = { campaign: { state: 'music' }, state: {}, settings: { inputMode: 'keyboard' } };
+    update(game, true, false);
+    const legends = [...root.innerHTML.matchAll(/<g class="legend [^"]*">([\s\S]*?)<\/g>/g)];
+    const keys = legends.map(([, group]) =>
+        [...group.matchAll(/<text class="key-face"[^>]*>([^<]+)<\/text>/g)].map(match => match[1]));
+    assert.deepEqual(keys, [['↑', '↓'], ['Z'], ['Space'], ['←', '→'], ['−', '+'], ['L']]);
+}
+
+console.log('Campaign keyboard, pointer, controller, guide and menu checks passed.');

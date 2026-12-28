@@ -155,9 +155,6 @@ export function renderCards(R, g, rank, team) {
     text(g, 'Bonus   ' + card.phase.bonus.toLocaleString('en-US'), 560, 702, 'italic 18px ' + LATIN, GOLD, 'right');
     const assisted = R.game.settings.autoplay || R.game.settings.observer;
     text(g, assisted ? '自动或观战模式下不记录成绩' : '满火力开始　·　无残机　·　不可使用 Bomb', 300, 738, '15px ' + HAN, ICE, 'center');
-    const hint = mode === 'mouse' ? '点击上方切换关卡　　点击符卡开始练习' :
-        '← → 关卡　　↑ ↓ 符卡　　' + (mode === 'gamepad' ? 'A' : 'Z / Enter') + ' 开始练习';
-    text(g, hint, 300, 776, '16px ' + HAN, WHITE, 'center');
     g.restore();
 }
 

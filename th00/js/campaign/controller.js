@@ -151,7 +151,7 @@ function menuTick(R, code, point) {
         }
         return;
     }
-    if (point && parentMenu[R.state] && point.x >= W - 116 && point.y >= H - 36) return goBack(R);
+    if (point && parentMenu[R.state] && point.x >= 460 && point.y < 76) return goBack(R);
     const move = (key, n, d) => { m[key] = (m[key] + d + n) % n; sfx('select'); };
 
     if (R.state === 'title') {
@@ -1435,14 +1435,6 @@ function renderMenu(R, g) {
 
     if (R.state === 'title') {
         TITLE_ITEMS.forEach(({ label }, i) => menuItem(g, label, W - 70, TITLE_Y + i * TITLE_STEP, i === m.cursor, f));
-        g.save();
-        g.font = `12px ${HAN}`;
-        g.fillStyle = 'rgba(220,230,255,0.7)';
-        g.textAlign = 'right';
-        const hint = R.game.settings.inputMode === 'mouse' ? '点击选择　Esc 退出'
-            : R.game.settings.inputMode === 'gamepad' ? '十字键选择　A 决定　Start 退出' : '↑↓ 选择　Z 决定　Esc 退出';
-        g.fillText(hint, W - 20, H - 18);
-        g.restore();
     } else if (R.state === 'diff') {
         DIFFS.forEach((d, i) => {
             const sel = i === m.diff;
@@ -1468,13 +1460,11 @@ function renderMenu(R, g) {
     }
     if (R.state !== 'title') {
         g.save();
-        g.font = `14px ${HAN}`;
+        g.font = `16px ${HAN}`;
         g.fillStyle = '#d1def6';
         g.textAlign = 'right';
-        const hint = R.game.settings.inputMode === 'mouse'
-            ? (R.state === 'team' ? '点击两侧切换　中间确定　　返回' : '点击选择　　返回')
-            : R.game.settings.inputMode === 'gamepad' ? 'A 确定　B 返回' : 'Z / Enter 确定　X / Esc 返回';
-        g.fillText(hint, W - 20, H - 16);
+        g.textBaseline = 'middle';
+        g.fillText('‹  返回', 560, 46);
         g.restore();
     }
 }
@@ -1521,27 +1511,15 @@ function renderTeamSelect(g, R, f) {
     g.save();
     g.textAlign = 'center';
     g.fillStyle = 'rgba(4, 6, 20, 0.7)';
-    g.fillRect(0, H - 164, W, 128);
+    g.fillRect(0, H - 144, W, 84);
     g.font = `700 26px ${HAN}`;
     g.fillStyle = '#ffffff';
-    g.fillText('◀', TEAM_SIDE / 2, H - 128);
-    g.fillText(team.label, W / 2, H - 128);
-    g.fillText('▶', W - TEAM_SIDE / 2, H - 128);
+    g.fillText('◀', TEAM_SIDE / 2, H - 108);
+    g.fillText(team.label, W / 2, H - 108);
+    g.fillText('▶', W - TEAM_SIDE / 2, H - 108);
     g.font = `15px ${HAN}`;
     g.fillStyle = '#cfe0ff';
-    g.fillText(team.sub, W / 2, H - 101);
-    g.font = `14px ${HAN}`;
-    g.fillStyle = '#aab6d8';
-    if (team.coop) g.fillText('1P　方向键或 WASD 移动　Q 或 Shift 低速　X 符卡　C 蓄力冻结', W / 2, H - 76);
-    const special = members.length === 2 ? '冻结 / 瞬移' : members[0] === 'cirno' ? '蓄力冻结' : '瞬移';
-    const tips = {
-        keyboard: '方向键移动　Shift 低速' + (team.fast !== team.slow ? '（切换角色）' : '') + '　Z 射击　X 符卡　C ',
-        mouse: '鼠标移动　Shift 低速　左键射击　中键符卡　右键',
-        gamepad: '左摇杆或十字键移动　L2 低速　A 射击　B 符卡　X '
-    };
-    const tip = team.coop ? '2P　鼠标移动　左键低速　右键瞬移　中键或空格符卡'
-        : (tips[R.game.settings.inputMode] || tips.keyboard) + special;
-    g.fillText(tip, W / 2, H - (team.coop ? 53 : 64));
+    g.fillText(team.sub, W / 2, H - 81);
     g.restore();
 }
 
