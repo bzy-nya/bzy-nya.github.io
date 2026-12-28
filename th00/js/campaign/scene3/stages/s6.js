@@ -4,6 +4,7 @@ import { THREE as T, makeMotes, sparkTex } from '../lib.js';
 import { shots } from '../engine.js';
 import { sanctuary, sunMap } from './s6-temple.js';
 import { heavens } from './s6-sky.js';
+import { alignment } from '../../resonance.js';
 
 const hues = [
     0xff664d, 0xff983b, 0xffc767, 0xc3ee67, 0x6ce1ac, 0x70e2ff, 0x7dbaff, 0x7686f6, 0xb184ff, 0xfb87ce, 0xffefdd, 0xffc15c
@@ -11,25 +12,56 @@ const hues = [
 
 // Trigger the selected house on the firing frame. Its neighbours retain
 // their own afterglow, and the nave follows with a slower change of hue.
-function playLights(U, v) {
+function playLights(U, v, bp) {
     const houses = U.uHouses.value;
+    // Let each voice continue after the next attack. A bank answers across
+    // the nave half a beat later, then both sides resolve at the far arch.
+    const dt = Math.max(0, bp - (v.lastBeat ?? bp));
+    v.lastBeat = bp;
+    v.echo.fill(0);
+    let swell = 0;
+    while (v.voices.length && v.voices[0].age >= 2) v.voices.shift();
+    for (const voice of v.voices) {
+        const { age, left, right, side, strength } = voice;
+        voice.age += dt;
+        if (voice.entry) swell = Math.max(swell, strength * Math.sin(Math.PI * age / 2) ** 2);
+        const ring = (i, delay, level) => {
+            if (age < delay) return;
+            const decay = 1 - T.MathUtils.smoothstep(age - delay, 0, 1);
+            v.echo[i] = Math.max(v.echo[i], strength * level * decay);
+        };
+        ring(left, side > 0 ? .5 : 0, side > 0 ? .72 : 1);
+        ring(right, side < 0 ? .5 : 0, side < 0 ? .72 : 1);
+        ring((left + 3) % 12, 1, .49);
+    }
+    // Each opposed pair warms in the colour of the orbit it will draw.
+    while (v.replies.length && bp - v.replies[0].release > 1.8) v.replies.shift();
+    if (v.replies.length) v.echo.fill(0);
+    v.bank.fill(0);
+    for (const { index, release, side } of v.replies) {
+        const t = bp - release;
+        const glow = T.MathUtils.smoothstep(t, -1.5, 0) * (1 - T.MathUtils.smoothstep(t, 0, 1.8));
+        v.echo[index] = Math.max(v.echo[index], 1.9 * glow);
+        v.bank[index] = side;
+    }
     for (let i = 0; i < houses.length; i++) {
-        const target = i === v.note ? v.accent : 0;
+        const target = Math.max(v.echo[i], !v.replies.length && i === v.note ? v.accent : 0);
         houses[i] += (target - houses[i]) * 0.31;
     }
     U.uChord.value.lerp(hues[v.note], 0.15);
-    U.uChime.value += (v.chime - U.uChime.value) * 0.22;
+    U.uChime.value += (Math.max(v.chime, .5 * swell) - U.uChime.value) * 0.22;
     v.chime *= 0.955;
     v.accent *= 0.931;
 }
 
-function strike(v, index) {
-    v.note = index % hues.length;
-    v.accent = 1;
+function strike(v, index, strength = 1) {
+    v.note = T.MathUtils.euclideanModulo(Math.floor(index), hues.length);
+    v.accent = strength;
 }
 
 export default {
     id: 6,
+    // The choir flies in through the aisles. No camera-dependent spawn points.
     shots: shots(
         {
             eye: [0, 48, 80],
@@ -84,7 +116,7 @@ export default {
                 roll: -0.078,
                 fov: 1.21,
                 dur: 208,
-                p: { open: 0.18, dawn: 0.36, spin: 1.62, slide: 12, scale: 0.99, tune: 0.61, iris: 0.149 }
+                p: { open: 0.18, dawn: 0.36, spin: 1.14, slide: 12, scale: 0.99, iris: 0.149 }
             },
             midboss: {
                 eye: [0, 72, 78],
@@ -95,25 +127,7 @@ export default {
                 p: { open: 0.42, spin: 0.51, scale: 0.66, iris: 0.12, slide: 5, shade: 0.68 },
                 post: { exposure: 0.68 }
             },
-            c: {
-                eye: [13, 46, 89],
-                target: [3, 100, -194],
-                speed: 1.64,
-                roll: 0.082,
-                fov: 1.25,
-                dur: 293,
-                p: { open: 0.27, spin: 1.25, slide: 14, elevation: 0.302, iris: 0.162, scale: 1.03, tune: 0.57 }
-            },
-            climax: {
-                eye: [-8, 62, 81],
-                target: [6, 47, -194],
-                speed: 2.34,
-                sway: 0.93,
-                dur: 263,
-                fov: 1.19,
-                p: { open: 0.69, dawn: 0.47, spin: 1.6, elevation: 0.16, iris: 0.185, scale: 1.26, slide: 17 },
-                post: { bloom: 0.35 }
-            },
+
             outro_loop: {
                 eye: [0, 41, 85],
                 target: [0, 38, -180],
@@ -147,6 +161,7 @@ export default {
             uDawn: { value: 0 },
             uChime: { value: 0 },
             uShade: { value: 0 },
+            uTransit: { value: new T.Vector2() },
             uEyeDir: { value: new T.Vector3(0, 0.15, -1).normalize() },
             uEyeSize: { value: 0.16 }
         });
@@ -180,6 +195,11 @@ export default {
             U.uChime.value = 0;
             U.uChord.value.copy(hues[2]);
             U.uHouses.value.fill(0);
+            D.v.voices = [];
+            D.v.replies = [];
+            D.v.portico = D.v.transit = null;
+            D.v.echo = new Float32Array(12);
+            D.v.bank = new Int8Array(12);
             strike(D.v, 2);
         }
         if (sec === 'clear') D.hold = D.v.until = 0;
@@ -192,6 +212,8 @@ export default {
     },
 
     onEvent(state, D, e) {
+        if (e.name === 'portico' || e.name === 'transit') D.v[e.name] = e;
+        if (e.name === 'resonate') D.v.replies.push(e);
         if (e.name === 'fermata') {
             D.hold = e.frames;
             D.v.until = D.f + e.frames;
@@ -206,6 +228,16 @@ export default {
             strike(D.v, e.index);
         }
         if (e.name === 'spell') D.v.chime = 1;
+        if (e.name === 'motif' && !D.hold) {
+            const v = D.v;
+            // Select a visible pair even when the nave rolls on its side.
+            const spin = v.phase * .13 + (v.pose?.roll || 0);
+            const top = T.MathUtils.euclideanModulo(e.index % 3 - 1 - Math.round(6 * spin / Math.PI), 12);
+            const left = (top + 9) % 12, right = (top + 3) % 12;
+            if (!(v.solo > 0)) strike(v, e.side < 0 ? left : e.side > 0 ? right : top, e.strength);
+            v.voices.push({ left, right, side: e.side, strength: e.strength, entry: e.part === 'entry', age: 0 });
+            if (v.voices.length > 5) v.voices.shift();
+        }
     },
 
     update({ U, place }, D) {
@@ -219,6 +251,7 @@ export default {
         // shading for the two beats of the final spell.
         if (D.f < v.until && v.pose) {
             D.cam = v.pose;
+            v.lastBeat = D.bp;
             U.uTime.value = v.time;
             U.uScroll.value = v.travel;
             U.uPulse.value = v.pulse;
@@ -227,13 +260,32 @@ export default {
         }
         v.pulse = U.uPulse.value = T.MathUtils.lerp(v.pulse || 0, U.uPulse.value, 0.27);
         v.solo = Math.max(0, (v.solo || 0) - 1);
-        playLights(U, v);
+        playLights(U, v, D.bp);
         const t = (U.uTime.value = v.time = (v.time || 0) + 1 / 60);
         v.travel = D.z;
         if (v.gateZ < 330) v.gateZ += D.cur.speed;
         v.phase += 0.0048 * p.spin * (1 + 0.4 * v.pulse);
         const swell = (a, b) => (bar > a && bar < b ? Math.sin((Math.PI * (bar - a)) / (b - a)) ** 2 : 0);
+        // Let the call travel down the inlaid floor. Only the long
+        // phrases open the architecture or move the eye.
         let open = p.open;
+        if (v.portico) {
+            const dt = D.bp - v.portico.start;
+            if (dt >= 3.5) v.portico = null;
+            else if (dt > 0) open += .24 * Math.sin(Math.PI * dt / 3.5) ** 2;
+        }
+        // The moon crosses the eye in the sky's own plane, even when
+        // gravity has turned sideways. The three attacks at 1.5, 5.5 and
+        // 9.5 beats mark ingress, totality and egress of a single eclipse.
+        U.uTransit.value.set(0, 0);
+        if (v.transit) {
+            const dt = D.bp - v.transit.start;
+            if (dt >= 12) v.transit = null;
+            else {
+                const weight = T.MathUtils.smoothstep(dt, 0, 1.5) * (1 - T.MathUtils.smoothstep(dt, 9.5, 12));
+                U.uTransit.value.set(weight, (dt - 5.5) * .2);
+            }
+        }
         let push = 0;
         cam.eye[0] += p.slide * Math.sin(t * 0.51);
         cam.target[0] -= p.slide * 0.17 * Math.sin(t * 0.51);
@@ -248,17 +300,10 @@ export default {
             cam.roll += 1.46 * swell(2, 15);
             cam.target[0] -= 67 * swell(5, 14);
         } else if (D.sec === 'b') {
-            cam.eye[1] += 40 * swell(3, 13);
-            push = 0.12 * swell(7, 15);
-        } else if (D.sec === 'c') {
-            open += 0.62 * swell(4, 23);
-            cam.target[1] += 83 * swell(5, 20);
-            cam.roll -= 0.46 * swell(2, 19);
-        } else if (D.sec === 'climax') {
-            open += 0.31 * swell(7, 21);
-            push = 0.25 * swell(10, 21);
-            cam.roll -= 0.19 * swell(4, 14);
-            cam.eye[1] += 31 * swell(2, 12);
+            cam.eye[1] += 46 * swell(2, 15);
+            cam.roll -= .15 * swell(4, 14);
+            open += .5 * swell(3, 16);
+            push += .21 * swell(6, 16);
         }
         if (v.rejoin > 0) {
             const u = 1 / v.rejoin--;
@@ -273,8 +318,9 @@ export default {
         v.tune = p.tune;
         U.uEyeSize.value = p.iris;
         v.instrument.set(12 * Math.sin(t * 0.21), p.elevation * 615 + 48, -535);
-        U.uEyeDir.value.fromArray(cam.eye).sub(v.instrument).negate().normalize();
         v.aperture = p.scale + push;
-        place(v);
+        v.alignment = alignment(D.sec, bar * 4);
+        place(v, cam);
+        U.uEyeDir.value.fromArray(cam.eye).sub(v.instrument).negate().normalize();
     }
 };

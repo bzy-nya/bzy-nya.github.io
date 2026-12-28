@@ -18,14 +18,14 @@ export class ItemField {
         this.popups.length = 0;
     }
 
-    spawn(kind, x, y, { auto = false, spread = 1 } = {}) {
+    spawn(kind, x, y, { auto = false, spread = 1, spell = null } = {}) {
         if (this.list.length > 900) return;
         const big = kind === 'powerBig' || kind === 'fullPower' || kind === 'life' || kind === 'bomb';
         this.list.push({
             kind, x, y,
             vx: kind === 'star' ? 0 : (Math.random() - 0.5) * 2.4 * spread,
             vy: kind === 'star' ? -1.2 : -3.4 - Math.random() * 1.2,
-            auto, age: 0, spin: 0, big
+            auto, age: 0, spin: 0, big, spell
         });
     }
 
@@ -100,7 +100,22 @@ export class ItemField {
         for (const it of this.list) {
             const arrow = it.y < -8;
             const key = arrow ? `arrow.${it.kind}` : it.kind;
-            if (frameOf('pickups', key)) {
+            if (it.spell && !arrow) {
+                // A whole volley can converge here. Give the tiny reward a
+                // comet tail in the spell's colour instead of obscuring the pilot.
+                g.save();
+                g.translate(it.x, it.y);
+                g.rotate(Math.atan2(it.vy, it.vx));
+                const length = Math.hypot(it.vx, it.vy) * 2.8;
+                g.fillStyle = it.spell === 'petal' ? '#b5ffbd7d' : '#89eaff7d';
+                g.beginPath();
+                g.moveTo(0, -2);
+                g.lineTo(-length, 0);
+                g.lineTo(0, 2);
+                g.fill();
+                drawFrame(g, 'items', 'star', 0, 0, .66, 0, .86);
+                g.restore();
+            } else if (frameOf('pickups', key)) {
                 // The large P and its arrow have a dedicated high-resolution pair.
                 const scale = it.kind === 'powerBig' ? 1 : S;
                 g.save();

@@ -1,3 +1,10 @@
+@font-face {
+    font-family: 'Astral WenKai';
+    src: url('../assets/fonts/wenkai-screen.woff2') format('woff2');
+    font-weight: 400;
+    font-display: swap;
+}
+
 :root {
     --red: #EF476F;
     --yellow: #FFD166;
@@ -205,7 +212,7 @@ button,
 button {
     min-height: 42px;
     padding: 9px 10px;
-    font-family: 'IBM Plex Sans SC', sans-serif;
+    font-family: inherit;
     font-size: 14px;
     font-weight: 600;
     line-height: 1.2;
@@ -300,18 +307,118 @@ body.dark-theme #info {
     border-top-color: rgba(255, 255, 255, 0.22);
 }
 
-kbd {
+
+/* The two devices in co-op are assigned simultaneously. */
+.player-slot { display: none; }
+.segmented.coop .player-slot {
     display: inline-block;
-    min-width: 28px;
-    padding: 3px 6px 4px;
-    border: 2px solid var(--line);
-    color: var(--bg);
-    background: var(--line);
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.78em;
-    font-weight: 700;
-    text-align: center;
+    margin-right: 7px;
+    font: 800 14px 'JetBrains Mono', monospace;
 }
+
+.segmented.coop #input_keyboard { background: #146fae; color: white; }
+.segmented.coop #input_mouse { background: #087c56; color: white; }
+
+#input_gamepad:disabled {
+    color: #707780;
+    border-color: #9da6ac;
+    background: #e2e6e9;
+    box-shadow: none;
+    cursor: not-allowed;
+    transform: none;
+}
+.dark-theme #input_gamepad:disabled {
+    color: #98a6ac;
+    border-color: #586976;
+    background: #2f434e;
+}
+
+/* The faces stay light enough to read as physical keycaps in both themes. */
+.control-hint {
+    --case: #d7e8ee;
+    --face: #fbfdff;
+    --ink: #123d50;
+    --legend: var(--text);
+    --idle: #e5eef2;
+    --inactive: #71909e;
+    --key-line: #164557;
+    --case-rim: #9ebcc9;
+    --key-base: #8aaab7;
+    --pilot-blue: #156aa6;
+    --pilot-green: #067752;
+    --pressed: #d62656;
+    --pressed-ink: white;
+    user-select: none;
+}
+
+.dark-theme .control-hint {
+    --case: #0c212d;
+    --ink: #e9f8ff;
+    --face: #254754;
+    --idle: #183541;
+    --key-line: #90b8c5;
+    --case-rim: #466678;
+    --key-base: #102836;
+    --pilot-blue: #82ceff;
+    --pilot-green: #54ebb4;
+    --pressed: #ff5f86;
+    --pressed-ink: #152938;
+}
+
+.control-hint svg {
+    display: block;
+    margin: auto;
+    width: 100%;
+    max-width: 380px;
+    overflow: visible;
+}
+.control-hint text {
+    fill: var(--legend);
+    font-weight: 600;
+    dominant-baseline: central;
+}
+.control-hint .key-face,
+.control-hint .ai-mark,
+.control-hint .p1-ink,
+.control-hint .p2-ink {
+    fill: var(--ink);
+    font-family: 'JetBrains Mono', 'IBM Plex Sans SC', monospace;
+    font-weight: 700;
+}
+.control-hint .ai-mark { fill: var(--pressed); }
+.control-hint .p1-ink { fill: var(--pilot-blue); }
+.control-hint .p2-ink { fill: var(--pilot-green); }
+.control-hint .motion { --face: #a4dfff; --ink: #094875; }
+.control-hint .action { --face: #ffbdcd; --ink: #842241; }
+.control-hint .modifier { --face: #ffdc84; --ink: #654214; }
+.control-hint .unused { --face: var(--idle); --ink: var(--inactive); --key-line: var(--case-rim); }
+.control-hint .chassis,
+.control-hint .surface,
+.control-hint .key-base,
+.control-hint .groove,
+.control-hint .wire,
+.control-hint .rim {
+    stroke: var(--key-line);
+    stroke-linejoin: round;
+    stroke-linecap: round;
+    stroke-width: 1.65;
+    fill: none;
+}
+.control-hint .surface { fill: var(--face); }
+.control-hint .chassis { fill: var(--case); stroke-width: 2.5; }
+.control-hint .wire { stroke-width: 3; }
+.control-hint .rim { stroke: var(--case-rim); stroke-width: 3; }
+.control-hint .key-base { fill: var(--key-base); }
+.control-hint .legend .surface { stroke-width: 1.2; }
+.control-hint .is-down {
+    --face: var(--pressed);
+    --ink: var(--pressed-ink);
+    --key-line: var(--pressed);
+}
+.control-hint .cap.is-down { transform: translateY(2px); }
+.control-hint .is-down .key-base { fill: var(--pressed); transform: scaleY(.9); }
+.control-hint [data-pilot="0"] { --pressed: #126ebf; --pressed-ink: white; }
+.control-hint [data-pilot="1"] { --pressed: #047e53; --pressed-ink: white; }
 
 .top-actions {
     position: fixed;
@@ -411,7 +518,7 @@ body.dark-theme .icon-action {
 .game-over-overlay .result-title {
     display: block;
     margin-bottom: 18px;
-    font-family: 'IBM Plex Sans SC', sans-serif;
+    font-family: inherit;
     font-size: 54px;
     font-weight: 700;
     line-height: 1.02;
@@ -485,7 +592,7 @@ body.dark-theme .icon-action {
     }
 }
 
-@media (max-height: 750px), (max-width: 980px) {
+@media (max-height: 750px), (max-width: 980px), (max-width: 1260px) and (max-height: 810px) {
     .controls-container {
         gap: 10px;
     }
@@ -536,10 +643,9 @@ body.dark-theme .icon-action {
 }
 
 @media (max-width: 560px) {
-    .button-group,
-    .segmented {
-        grid-template-columns: 1fr;
-    }
+    .segmented button, .assist-group button { padding-inline: 2px; }
+    .segmented.coop .player-slot { margin-right: 3px; font-size: 12px; }
+    .mode-grid button { font-size: 12px; padding-inline: 4px; }
 
     .stage-hud {
         left: 8px;

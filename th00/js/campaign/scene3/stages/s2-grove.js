@@ -229,6 +229,8 @@ const treeVertex = /* glsl */ `
     attribute float anchor, kind;
     attribute vec2 socket;
     uniform vec2 uDisc;
+    uniform vec4 uSockets[4];
+    varying float vSocket;
     varying float vKind, vArrival;
     varying vec2 vUV;
     varying vec3 vWorld,vN;
@@ -246,6 +248,7 @@ const treeVertex = /* glsl */ `
         float gap=uDisc.y*(1.-smoothstep(69.,307.,abs(z-uDisc.x)))*smoothstep(45.,160.,socket.y);
         p.xy+=vec2(.65*socket.x,111.)*gap;
         vN=normal; vKind=kind; vUV=uv;
+        vSocket=0.;
         /* local wind */
         vArrival=entry(z);
         vWorld=p;
@@ -282,6 +285,7 @@ function add(scene, U, b, fragment, opts = {}) {
 // Long pendants hang from the branches on vermilion cords. Two small broken
 // fragments trail each pendant in the air above the reflected image.
 const glass = /* glsl */ `
+    varying float vSocket;
     void main(){
         vec2 p=(vUV-.5)*2.;
         float shard=step(1.5,vKind);
@@ -307,10 +311,14 @@ const glass = /* glsl */ `
         float edge=exp(-47.*abs(d-.028))+exp(-47.*abs(d-.128+engraving));
         vec3 metal=vec3(.55,.275,.055)*(.56+.63*glint);
         c=mix(c,metal,bronze)+vec3(1.,.61,.21)*edge*(.66+.23*uPulse);
+        // Light the carved rim, leaving a dark face behind the small
+        // emerging fairy even when the mirror fills the foreground.
+        c+=vSocket*(arc*(.10+.64*edge)+vec3(.08,.14,.18)*smoothstep(.26,.78,shape));
         gl_FragColor=vec4(veil(c,vWorld),coverage);
     }`;
 
 export function grove(scene, U) {
+    const sockets = [];
     const wood = batch(),
         leaves = batch(),
         mirrors = batch(),
@@ -363,6 +371,7 @@ export function grove(scene, U) {
             3,
             6
         );
+        sockets.push({ anchor: z, offset: d - z, x, y, center: top - h / 2, mirror: true });
         mirrors.card(z, 1, x, top - h, d, w, h, 0.23 * (r() - 0.5));
         for (let i = 0; i < 2; i++) {
             const s = w * (0.16 + 0.17 * r());
@@ -492,6 +501,7 @@ export function grove(scene, U) {
         );
         leaves.attach({ x: tip, y });
         leaves.card(z, 0, tip, y - 25, z + 49, 84, 53);
+        sockets.push({ anchor: z, offset: 49, x: tip, y, center: y });
         leaves.attach({ x: reach + side * 17, y: h + 27 });
         leaves.card(z, 0, reach + side * 17, h, z - 7, 107, 61);
         leaves.attach({ x: reach, y: h });
@@ -624,6 +634,9 @@ export function grove(scene, U) {
         wind: `
         p.x+=sin(uTime*1.26+anchor)*(1.-uv.y)*2.1;
         vN.x+=.45*sin(uTime*.74+anchor*.417);
+        for(int i=0;i<4;i++){
+            if(distance(vec3(socket,anchor),uSockets[i].xyz)<.05) vSocket=max(vSocket,uSockets[i].w);
+        }
     `
     });
     add(
@@ -648,4 +661,5 @@ export function grove(scene, U) {
         }`,
         { glow: true }
     );
+    return sockets;
 }

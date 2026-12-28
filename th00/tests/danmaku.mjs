@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { BulletField, W, H } from '../js/campaign/bullets.js';
-import { createBoss, stepBossMotion } from '../js/campaign/boss.js';
+import { createBoss, phaseHealth, PHASE_INVULN_FRAMES, stepBossMotion } from '../js/campaign/boss.js';
+import { CHARS, HITBOX, createPlayer, readInput, updatePlayer } from '../js/campaign/player.js';
 import { BOSSES } from '../js/campaign/stages.js';
 import { STAGE_INFO } from '../js/campaign/story.js';
 import { DIFF } from '../js/campaign/danmaku.js';
@@ -13,6 +14,52 @@ const tracks = json('music/astral/cues.json');
 const atlas = json('images/astral/bullets.json').frames;
 const checkedSprites = new Set();
 const player = { x: W / 2, y: H - 90, alive: true };
+
+// Bound the earliest possible kill with a full-power, focused stream already
+// in flight. A midboss pattern must reach the playfield before its cancel.
+function focusedDamage() {
+    const p = createPlayer(1, 'cirno', 'cirno', player.x, player.y);
+    p.power = 4;
+    const world = { shots: [] };
+    readInput(p, { 16: true, 90: true }, false, false);
+    for (let t = 0; t < 60; t++) updatePlayer(p, world);
+    return world.shots.reduce((sum, shot) => sum + shot.dmg, 0);
+}
+const damagePerSecond = focusedDamage();
+
+// Replay a recorded pattern aimed at centre. Track every reachable point
+// from the starting position at the slower pilot's focused speed, taking
+// one cardinal step every two ticks. The intermediate frame gets a full
+// tick's extra clearance. This catches closed walls, not every possible
+// interaction between a changing player position and a fresh aim.
+function routeCheck() {
+    const speed = CHARS.daiyousei.focusSpeed, step = speed * 2;
+    const cx = Math.floor((player.x - 14) / step), cy = Math.floor((player.y - 480) / step);
+    const width = 2 * cx + 1, height = cy + 1 + Math.floor((H - 26 - player.y) / step);
+    const blocked = new Uint8Array(width * height);
+    let active = new Uint8Array(blocked.length), next = new Uint8Array(blocked.length);
+    active[cy * width + cx] = 1;
+    return (bullets, frame) => {
+        for (const b of bullets) {
+            if (!b.age || b.grace || b.frozen || b.y < 440) continue;
+            const r = (b.r + HITBOX + (frame % 2 ? 0 : speed)) / step;
+            const x = cx + (b.x - player.x) / step, y = cy + (b.y - player.y) / step;
+            for (let j = Math.max(0, Math.ceil(y - r)); j <= Math.min(height - 1, y + r); j++) {
+                const dx = Math.sqrt(Math.max(0, r * r - (y - j) ** 2));
+                const lo = Math.max(0, Math.ceil(x - dx)), hi = Math.min(width - 1, Math.floor(x + dx));
+                if (lo <= hi) blocked.fill(1, j * width + lo, j * width + hi + 1);
+            }
+        }
+        if (frame % 2 === 0) return true;
+        for (let i = 0; i < active.length; i++) {
+            next[i] = !blocked[i] && (active[i] || active[i - width] || active[i + width] ||
+                (i % width && active[i - 1]) || (i % width < width - 1 && active[i + 1])) ? 1 : 0;
+        }
+        [active, next] = [next, active];
+        blocked.fill(0);
+        return active.includes(1);
+    };
+}
 
 // A child made during step() must spend its first visible frame at the split.
 // Check both a nearby second player and an unoccupied split point.
@@ -54,7 +101,11 @@ const player = { x: W / 2, y: H - 90, alive: true };
 function exercise(def, phase, track, d, events) {
     const label = `${track} / ${phase.name || phase.kind} / difficulty ${d}`;
     const framesPerBeat = 3600 / tracks.find(t => t.id === track).bpm;
-    const boss = createBoss(def);
+    const mid = def.midboss.includes(phase);
+    const boss = createBoss(def, W / 2, mid && phase.kind === 'non' ? -50 : 150);
+    boss.hp = boss.maxHp = phaseHealth(phase, d, mid, false);
+    const route = (d >= DIFF.hard || phase.name?.includes('万象星殿的谐律')) && routeCheck();
+    let arrival = Infinity;
     const F = new BulletField();
     const pending = [];
     let stop = null, fired = false;
@@ -76,9 +127,10 @@ function exercise(def, phase, track, d, events) {
     };
     phase.init?.(boss, a);
     // Include multiple phrases and both sides of at least two eight-beat rests.
-    for (let frame = 0; frame < 24 * framesPerBeat; frame++) {
+    for (let frame = 0; frame < (route ? 48 : 24) * framesPerBeat; frame++) {
         const bp = frame / framesPerBeat;
         const beat = Math.floor(bp), half = Math.floor(2 * bp);
+        F.sync(bp, framesPerBeat);
         Object.assign(a, { frame, bp, onBeat: a.beat !== beat, onHalf: a.half !== half, beat, half });
         for (let i = 0; i < pending.length;) {
             if (pending[i].beat > bp) { i++; continue; }
@@ -88,9 +140,11 @@ function exercise(def, phase, track, d, events) {
         }
         a.anchor = half / 2;
         stepBossMotion(boss);
+        boss.phaseT++;
         phase.think(boss, a);
         F.step(a);
         assert.ok(F.list.length < F.limit, label);
+        if (route) assert.ok(route(F.list, frame), label + ' no route at frame ' + frame);
         for (const b of F.list) {
             assert.ok(Number.isFinite(b.x + b.y + b.spd + b.ang + b.r + (b.hint ?? 0)), label);
             if (!b.age || b.age === 1) {
@@ -101,6 +155,8 @@ function exercise(def, phase, track, d, events) {
                 }
             }
             if (b.age && b.spd > 0 && b.x > 0 && b.x < W && b.y > 0 && b.y < H) fired = true;
+            if (mid && arrival === Infinity && b.age && !b.grace &&
+                Math.hypot(b.x - player.x, b.y - player.y) < b.r + 50) arrival = frame;
         }
         if (F.cues.length) events.add('warning');
         if (!stop) continue;
@@ -122,6 +178,10 @@ function exercise(def, phase, track, d, events) {
         } else stop = null;
     }
     assert.ok(fired, label + ' emitted no moving shots');
+    if (mid && route) {
+        const earliestKill = PHASE_INVULN_FRAMES + 60 * boss.maxHp / damagePerSecond;
+        assert.ok(arrival < earliestKill, label + ' first threat arrives after a full-power clear');
+    }
 }
 
 const expected = {
@@ -129,17 +189,24 @@ const expected = {
     5: ['warning', 'totality', 'slingshot'], 6: ['warning', 'zodiac', 'fermata', 'resume', 'released']
 };
 let runs = 0;
-for (const [n, info] of Object.entries(STAGE_INFO)) {
-    const def = BOSSES[info.bossId];
-    for (const d of Object.values(DIFF)) {
-        const events = new Set();
-        for (const [phases, track] of [[def.midboss, info.stage], [def.phases, info.boss]]) {
-            for (const phase of phases) {
-                exercise(def, phase, track, d, events);
-                runs++;
+let seed = 1342;
+const originalRandom = Math.random;
+try {
+    Math.random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+    for (const [n, info] of Object.entries(STAGE_INFO)) {
+        const def = BOSSES[info.bossId];
+        for (const d of Object.values(DIFF)) {
+            const events = new Set();
+            for (const [phases, track] of [[def.midboss, info.stage], [def.phases, info.boss]]) {
+                for (const phase of phases) {
+                    exercise(def, phase, track, d, events);
+                    runs++;
+                }
             }
+            for (const event of expected[n] || []) assert.ok(events.has(event), `Stage ${n} difficulty ${d} missing ${event}`);
         }
-        for (const event of expected[n] || []) assert.ok(events.has(event), `Stage ${n} difficulty ${d} missing ${event}`);
     }
+} finally {
+    Math.random = originalRandom;
 }
-console.log(`OK: ${runs} boss phase runs, ${checkedSprites.size} projectile sprites, split grace, warnings and timed releases.`);
+console.log(`OK: ${runs} boss phase runs, ${checkedSprites.size} sprites, warnings, timed releases, high-rank routes and midboss openings.`);

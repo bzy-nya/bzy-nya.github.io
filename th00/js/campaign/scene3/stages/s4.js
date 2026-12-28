@@ -2,6 +2,8 @@
 // its pools of lantern light and the threads all follow the same space curve.
 import { shots } from '../engine.js';
 import { THREE, loadTex, makeMotes, rand, sparkTex } from '../lib.js';
+import { placeRig } from '../../early-flights.js';
+import { pendant } from '../../bridge-loom.js';
 
 const route = /* glsl */ `
     vec2 path(float s) {
@@ -387,6 +389,7 @@ function bridge(U) {
             vertexShader: /* glsl */ `
             attribute float finish;
             uniform float uScroll,uTime;
+            uniform vec4 uSilk;
             varying float vType;
             varying vec3 vLocal,vPos,vN;
             ${route}
@@ -401,7 +404,7 @@ function bridge(U) {
                 vec2 o = path(s);
                 vec2 slope = path(s+.5)-path(s-.5);
                 p.xy+=o;
-                if(finish==5.) p.x+=sin(uTime*3.4+.12*s)*(13.-position.y)*.45;
+                if(finish==5.) p.x+=(sin(uTime*3.4+.12*s)*.45+uSilk.w*.48)*(13.-position.y);
                 if(finish==6. || finish==7.) {
                     float rim=sin(position.z*3.14159265/56.);
                     p.y-=13.*rim*rim*rim*rim;
@@ -414,8 +417,8 @@ function bridge(U) {
                     else {
                         float a=13.-position.y;
                         float breeze=.5+.5*sin(uTime*3.7+.26*s+position.x);
-                        p.x+=sign(position.x)*a*(.17+.54*breeze);
-                        p.z+=a*(.26+.26*cos(s*.32+uTime*2.7));
+                        p.x+=a*(sign(position.x)*(.17+.54*breeze)+uSilk.w*.64);
+                        p.z+=a*(.26+.26*cos(s*.32+uTime*2.7)+.42*uSilk.z);
                         p.y+=a*breeze*.26;
                     }
                 }
@@ -425,6 +428,7 @@ function bridge(U) {
             }`,
             fragmentShader: /* glsl */ `
             uniform float uTime,uScroll,uPulse,uLamps,uWeft;
+            uniform vec4 uSilk;
             uniform sampler2D uWood;
             varying float vType;
             varying vec3 vLocal,vPos,vN;
@@ -438,6 +442,8 @@ function bridge(U) {
                 float x=abs(vLocal.x);
                 float z=vPos.z-uScroll;
                 float side=sign(vLocal.x);
+                float reply=side<0. ? uSilk.x : uSilk.y;
+                vec3 thread=side<0. ? vec3(1.,.11,.16) : vec3(.08,.54,1.);
                 vec2 off=vec2(x-33.,vLocal.z-28.*side);
                 float warmth = (.73+uPulse*.18+.09*sin(uTime*4.+z*.78))*uLamps;
                 warmth*=.24+.76*smoothstep(32.,96.,length(cameraPosition-vPos));
@@ -459,6 +465,7 @@ function bridge(U) {
                         (1.-smoothstep(.47,1.85,pixel));
                     c=oak*vec3(.72,.79,1.17) + vec3(.17,.089,.03)*(border+.68*inset);
                     c+=hot*pool*.29+spec*vec3(.08,.095,.18)*(.38+oak.g*16.);
+                    c+=thread*reply*(border+.58*inset)*.84;
                     c *= .86+.14*smoothstep(.0,7.,26.-x);
                 } else if(vType>3.5 && vType<4.5){
                     float h = vLocal.y - 19.;
@@ -468,7 +475,7 @@ function bridge(U) {
                     rib=mix(rib,.14,smoothstep(.2,.62,fwidth(h*1.45)));
                     seam=mix(seam,.19,smoothstep(.5,1.7,fwidth(angle)));
                     c = mix(vec3(.96,.105,.02),vec3(2.42,1.14,.28),1.-smoothstep(0.,5.,abs(h)));
-                    c *= warmth*(1.-.33*rib-.48*seam)*.88;
+                    c *= warmth*(1.-.33*rib-.48*seam)*(.88+.36*reply);
                 } else if(vType>8.5) {
                     float palette=mod(floor((vLocal.z+21.)/7.)+side,3.);
                     c=palette<.5 ? vec3(.54,.083,.073) :
@@ -482,7 +489,7 @@ function bridge(U) {
                     c=base*(vec3(.29,.26,.45)+sun*vec3(.68,.56,.64));
                     c+=vec3(.24,.41,.69)*(edge*.12+spec*(metal?1.:.28));
                     c+=hot*pool*(metal?.72:.29);
-                    c+=hot*(metal ? uWeft*.18 : 0.);
+                    if(metal) c+=hot*uWeft*.18+thread*reply*.64;
                 }
                 float lowMist=1.-smoothstep(-32.,-3.,vLocal.y);
                 c=mix(c,uMist,lowMist*.48);
@@ -510,6 +517,7 @@ function loom(U) {
             forceSinglePass: true,
             vertexShader: /* glsl */ `
             uniform float uTime, uScroll, uThreads, uWeft, uMeet;
+            uniform vec4 uSilk;
             varying float vSide,vZ,vBand,vFade;
             ${route}
             void main(){
@@ -526,6 +534,7 @@ function loom(U) {
                 float bridge = smoothstep(65.,370.,-z)*uMeet;
                 p.x += bridge*side*(97.*cos(.009*t+.7*side)-45.);
                 p.y += bridge*(80.+38.*sin(.009*t+.7*side));
+                p.xy += vec2(16.*uSilk.w, 21.*uSilk.z)*(.67+.33*sin(theta));
                 p.xy += vec2(sin(theta),cos(theta))*(uv.x-.5)*(lane==0.?5.:1.65);
                 vZ=t; vSide=side; vBand=uv.x;
                 vFade = smoothstep(4.,76.,cameraPosition.z-z)*(1.-smoothstep(396.,910.,-z));
@@ -533,11 +542,13 @@ function loom(U) {
             }`,
             fragmentShader: /* glsl */ `
             uniform float uThreads, uWeft, uBeat;
+            uniform vec4 uSilk;
             varying float vSide,vZ,vBand,vFade;
             void main(){
                 vec3 tint=vSide<0. ? vec3(1.,.091,.12) : vec3(.08,.57,1.);
                 float front = .5+.5*cos(6.283185*(vZ*.0026-uBeat*.25+step(0.,vSide)*.5));
-                float glow = .21+pow(front,5.)*.44+.38*uWeft;
+                float reply = vSide<0. ? uSilk.x : uSilk.y;
+                float glow = .21+pow(front,5.)*(.44+.68*reply)+.38*uWeft+.31*reply;
                 float fabric = .28*sin(vBand*3.141593)+.62*smoothstep(.35,.5,abs(vBand-.5));
                 // A distant silk edge narrower than one pixel contributes
                 // the average fabric brightness, then fades into the haze.
@@ -648,11 +659,17 @@ function magpies(U) {
             if (i < 5) oval(patch, -2.61 + i * 0.86, 0.55, s * (5.63 + i * 0.35), 0.71, 0.42, 2.04, 0, -s * 0.44);
         }
     }
+    // The carrier holds a loop of silk in its beak. The knot is exactly
+    // thirteen pixels below the bird, the point sampled by weaveFlight.
+    part(new THREE.BoxGeometry(.78, 10.4, .9), 7, 3.8, -2.86, 0, -.81);
+    oval(7, 0, -6.5, 0, 1.65, 1.65, 1.65);
     const geo = bake(32);
     const flight = new THREE.InstancedBufferAttribute(new Float32Array(32 * 4), 4);
     const pose = new THREE.InstancedBufferAttribute(new Float32Array(32 * 4), 4);
     geo.setAttribute('flight', flight);
     geo.setAttribute('pose', pose);
+    const silk = new THREE.InstancedBufferAttribute(new Float32Array(32 * 3), 3);
+    geo.setAttribute('silk', silk);
     const mesh = new THREE.Mesh(
         geo,
         new THREE.ShaderMaterial({
@@ -660,6 +677,7 @@ function magpies(U) {
             vertexShader: /* glsl */ `
             attribute float finish;
             attribute vec4 flight, pose;
+            attribute vec3 silk;
             varying vec3 vColor;
             mat2 rot(float a){float c=cos(a), s=sin(a);return mat2(c,s,-s,c);}
             void main(){
@@ -682,6 +700,7 @@ function magpies(U) {
                 p.yz=rot(bank)*p.yz;
                 n.yz=rot(bank)*n.yz;
                 p.xy=rot(pose.z)*p.xy;
+                if(finish==7.) p=silk.r==0. ? vec3(0.) : position;
                 // Rotate a half turn for the return flight, preserving the
                 // winding order so that the shoulder occludes the right wing.
                 p.xz*=sign(flight.z);
@@ -699,6 +718,7 @@ function magpies(U) {
                 float shine=max(dot(n,normalize(vec3(.4,.8,.42))),0.);
                 vColor=ink*(.65+.46*shine)+vec3(.03,.07,.10)*shine;
                 vColor=mix(vColor,vec3(.1,.116,.22),pose.w);
+                if(finish==7.) vColor=silk;
             }`,
             fragmentShader: `
             varying vec3 vColor;
@@ -712,25 +732,27 @@ function magpies(U) {
         clear() {
             flock.length = 0;
         },
-        launch(f, dir, y, scale, speed, seed, shuttle = false) {
-            if (flock.length < 32) flock.push({ f, dir, y, scale, speed, seed, shuttle });
+        launch(f, dir, y, scale, speed, seed, shuttle = false, route = null, spool = null) {
+            if (spool && flock.length >= 32) flock.splice(flock.findIndex(b => !b.spool), 1);
+            if (flock.length < 32) flock.push({ f, dir, y, scale, speed, seed, shuttle, route, spool });
         },
-        fly(f) {
+        fly(f, bp) {
             let j = 0,
                 count = 0;
             for (const bird of flock) {
                 const { dir, y, scale, speed, seed, shuttle } = bird;
                 const age = f - bird.f;
-                // Start with the beak just outside the canvas. A weft bird
-                // then travels at the same speed as its first rice bullet.
-                const x = age * speed - (shuttle ? 20 : 52);
-                if (x > 664) continue;
+                const target = bird.route?.(bp);
+                const x = target ? (dir > 0 ? target.x : 600 - target.x) : age * speed - (shuttle ? 20 : 52);
+                if (x > 664 || (target && x < -150)) continue;
                 flock[j++] = bird;
                 if (age < 0) continue;
                 const a = age * 0.037 + seed,
                     phase = age * (0.19 + 0.016 * Math.sin(seed)) + seed;
-                const bob = (shuttle ? 4 : 21) * Math.sin(a) - 1.7 * Math.sin(phase - 0.9);
-                flight.setXYZW(count, dir > 0 ? x : 600 - x, y + bob, scale * dir, shuttle ? 42 : 154 + seed * 9);
+                const bob = bird.spool ? 0 : (shuttle ? 4 : 21) * Math.sin(a) - 1.7 * Math.sin(phase - 0.9);
+                silk.setXYZ(count, ...(bird.spool === 'red' ? [1.8, .13, .13] : bird.spool === 'cyan' ? [.23, 1.1, 1.7] :
+                    bird.spool ? [1.1, .34, 1.2] : [0, 0, 0]));
+                flight.setXYZW(count, dir > 0 ? x : 600 - x, (target?.y ?? y) + bob, scale * dir, shuttle ? 42 : 154 + seed * 9);
                 pose.setXYZW(count, phase, 0.7 + 0.21 * Math.sin(a), 0.04 - (shuttle ? 0.06 : 0.22) * Math.cos(a), shuttle ? 0.07 : 0.36);
                 count++;
             }
@@ -739,6 +761,7 @@ function magpies(U) {
             if (count) {
                 flight.needsUpdate = true;
                 pose.needsUpdate = true;
+                silk.needsUpdate = true;
             }
         }
     };
@@ -763,8 +786,114 @@ function lights(st, D, n, airborne = false) {
     }
 }
 
+// A near span of the bridge. Raise the red lantern cord from the two
+// projected banks. The active lanterns turn pale inside before releasing
+// a stitch from the tassel. Repeated notes share the same nine sockets.
+function lanternCord(scene) {
+    const root = new THREE.Group();
+    scene.add(root);
+    const shape = new THREE.LatheGeometry([
+        [3.7, -9], [6.8, -6.5], [8, 0], [6.8, 6.5], [3.7, 9]
+    ].map(p => new THREE.Vector2(...p)), 10);
+    const finial = new THREE.CylinderGeometry(5, 5, 2.4, 8);
+    const thread = new THREE.BoxGeometry(1, 1, 1);
+    const style = { fog: false, depthWrite: false, transparent: true };
+    const brass = new THREE.MeshBasicMaterial({ ...style, color: 0xffc478 });
+    const cord = new THREE.MeshBasicMaterial({ ...style, color: 0xbb6841 });
+    const profile = new THREE.EdgesGeometry(shape, 19);
+    const ribs = new THREE.LineBasicMaterial({ ...style, color: 0x7d3245 });
+    const lamps = Array.from({ length: 9 }, () => {
+        const lamp = new THREE.Group();
+        const paper = new THREE.MeshBasicMaterial(style);
+        const body = new THREE.Mesh(shape, paper);
+        body.add(new THREE.LineSegments(profile, ribs));
+        lamp.add(body);
+        for (const sign of [-1, 1]) {
+            const cap = new THREE.Mesh(finial, brass);
+            cap.position.y = sign * 9;
+            lamp.add(cap);
+        }
+        const tassel = new THREE.Mesh(thread, brass);
+        tassel.scale.set(1.7, 7, 1);
+        tassel.position.y = -13;
+        const tie = new THREE.Mesh(thread, cord);
+        tie.scale.set(1.5, 16, 1);
+        tie.position.y = 17;
+        lamp.add(tassel, tie);
+        root.add(lamp);
+        return { lamp, paper };
+    });
+    const spans = Array.from({ length: 10 }, () => {
+        const span = new THREE.Mesh(thread, cord);
+        root.add(span);
+        return span;
+    });
+    const low = new THREE.Color(0xe14d32);
+    const high = new THREE.Color(0xffcb77);
+    const white = new THREE.Color(0xbdeeff);
+    return D => {
+        const line = D.v.line;
+        root.visible = !!line && D.bp >= line.start && D.bp < line.end + 1.5;
+        if (!root.visible) { D.v.line = null; return; }
+        placeRig(root, D.cam);
+        const u = THREE.MathUtils.smoothstep(D.bp - line.start, 0, 1.62);
+        const fade = u * (1 - THREE.MathUtils.smoothstep(D.bp - line.end, .4, 1.5));
+        brass.opacity = fade;
+        cord.opacity = .76 * fade;
+        ribs.opacity = .6 * fade;
+        line.notes = line.notes.filter(note => note.release > D.bp - .1);
+        let x0 = -327, y0 = 362;
+        for (const [i, span] of spans.entries()) {
+            span.visible = i <= line.n;
+            if (i < lamps.length) lamps[i].lamp.visible = i < line.n;
+            if (!span.visible) continue;
+            let x = 327, y = 362;
+            if (i < line.n) {
+                const { lamp, paper } = lamps[i];
+                const port = pendant(i, line.n, D.bp);
+                const from = (i < line.n / 2 ? line.left : line.right) || { x: port.x, y: -20 };
+                x = THREE.MathUtils.lerp(from.x, port.x, u) - 300;
+                y = 400 - THREE.MathUtils.lerp(from.y, port.y, u) + 16;
+                lamp.position.set(x, y, 0);
+                lamp.scale.setScalar(.32 + .68 * fade);
+                lamp.rotation.y = D.bp * .37 + i;
+                let heat = 0;
+                for (const note of line.notes) {
+                    if (note.hole === i) continue;
+                    heat = Math.max(heat, THREE.MathUtils.smoothstep(D.bp - note.release, -.7, 0));
+                }
+                const fired = line.hole === i ? 0 : Math.exp(-7 * (D.bp - line.strike));
+                paper.color.copy(low).lerp(high, heat).lerp(white, fired);
+                paper.opacity = fade * (.74 + .26 * Math.max(heat, fired));
+                y += 24 * lamp.scale.x;
+            }
+            span.position.set((x0 + x) / 2, (y0 + y) / 2, 0);
+            span.scale.set(Math.hypot(x - x0, y - y0), 2, 1);
+            span.rotation.z = Math.atan2(y - y0, x - x0);
+            x0 = x;
+            y0 = y;
+        }
+    };
+}
+
 export default {
     id: 4,
+    origin({ D, U }, side, project) {
+        // Lanterns alternate banks at ±28 in each 112-unit span.
+        const span = 112 * Math.round((-378 - D.z) / 112) + 28 * side;
+        for (const dz of [0, -112, 112, -224, 224]) {
+            const z = span + dz;
+            const lamp = project(center(z) + side * 33, deckHeight(z) + 19, z + D.z);
+            if (lamp) return lamp;
+        }
+        // Above the cloud line the high shot follows the paired stars.
+        const meet = U.uMeet.value;
+        const az = side * (.213 - .196 * meet);
+        const h = .231 + .074 * side * (1 - meet) + .013 * Math.sin(U.uTime.value * .4 + side);
+        const r = 600 * Math.sqrt(1 - h * h);
+        const [x, y, z] = D.cam.eye;
+        return project(x + Math.sin(az) * r, y + 600 * h, z - Math.cos(az) * r);
+    },
     shots: shots(
         {
             eye: [0, 115, 74],
@@ -881,6 +1010,7 @@ export default {
             uThreads: { value: 0 },
             uTide: { value: 0 },
             uWeft: { value: 0 },
+            uSilk: { value: new THREE.Vector4() },
             uBeat: { value: 0 },
             uMeet: { value: 0 }
         });
@@ -904,7 +1034,7 @@ export default {
                 colors: [0xffd186, 0xace2ff, 0xff85ca]
             })
         );
-        return { birds, lanterns, random: rand(4413) };
+        return { birds, lanterns, cord: lanternCord(scene), random: rand(4413) };
     },
 
     onSection(st, D, sec) {
@@ -928,11 +1058,28 @@ export default {
     onEvent(st, D, e) {
         if (e.name === 'magpie') {
             const y = e.screenY ?? 160 + ((130 - (e.y ?? 105)) * 460) / 70;
-            st.birds.launch(D.f, e.dir, y - 22, 1.98, e.speed || 2.4, st.random() * 6.28, true);
+            st.birds.launch(D.f, e.dir, y - 22, 1.98, e.speed || 2.4, st.random() * 6.28, true, e.route, e.spool);
+            D.v.weft = D.f;
+        } else if (e.name === 'liftSilk') {
+            if (!D.v.line || e.start < D.v.line.start || e.start > D.v.line.end + 1.5) {
+                D.v.line = { ...e, notes: [], strike: -100 };
+            }
+            D.v.line.notes.push(e);
+            D.v.line.end = e.release;
+        } else if (e.name === 'unwind' && D.v.line) {
+            D.v.line.strike = D.bp;
+            D.v.line.hole = e.hole;
             D.v.weft = D.f;
         } else if (e.name === 'spell') {
             D.v.weft = D.f;
             lights(st, D, 10);
+        } else if (e.name === 'motif') {
+            if (e.part === 'entry') {
+                D.v.breath = { at: D.bp, wind: -e.side, strength: e.strength };
+            } else {
+                if (e.side <= 0) D.v.red = e.strength;
+                if (e.side >= 0) D.v.blue = e.strength;
+            }
         }
     },
     update(st, D, { U }) {
@@ -963,9 +1110,22 @@ export default {
         U.uTide.value = p.tide;
         const weft = Math.exp(((D.v.weft ?? -500) - t) * 0.084);
         U.uWeft.value += (weft - U.uWeft.value) * (t <= 1 ? 1 : 0.24);
-        // Beat-centred envelope: glide into each peak and out again.
-        U.uPulse.value = 0.82 * (0.5 + 0.5 * Math.cos(D.beatPhase * Math.PI * 2)) ** 4;
-        U.uBeat.value = D.beat + D.beatPhase;
-        st.birds.fly(t);
+        // A gust crosses the bridge for one bar. The shorter replies pluck
+        // the two silk edges independently, sharing the colour of the inlay.
+        const { breath } = D.v;
+        const age = breath ? D.bp - breath.at : -1;
+        const swell = age >= 0 && age < 4 ? breath.strength * Math.sin(Math.PI * age / 4) ** 2 : 0;
+        if (age >= 4 || age < 0) D.v.breath = null;
+        const silk = U.uSilk.value;
+        if (t === 1) silk.set(0, 0, 0, 0);
+        silk.x += ((D.v.red || 0) - silk.x) * .32;
+        silk.y += ((D.v.blue || 0) - silk.y) * .32;
+        silk.z += (swell - silk.z) * .16;
+        silk.w += (swell * (breath?.wind || 0) - silk.w) * .16;
+        D.v.red = (D.v.red || 0) * .87;
+        D.v.blue = (D.v.blue || 0) * .87;
+        U.uBeat.value = D.bp;
+        st.birds.fly(t, D.bp);
+        st.cord(D);
     }
 };

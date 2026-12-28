@@ -12,6 +12,8 @@ import { createEnemy, stepEnemy } from '../js/campaign/enemies.js';
 import { STAGE_INFO } from '../js/campaign/story.js';
 import { STAGE_SCRIPTS, BOSSES } from '../js/campaign/stages.js';
 import { DIFF } from '../js/campaign/danmaku.js';
+import { pendant } from '../js/campaign/bridge-loom.js';
+import { alignment, socket } from '../js/campaign/resonance.js';
 
 const tracks = JSON.parse(readFileSync(new URL('../assets/music/astral/cues.json', import.meta.url)));
 const track = id => tracks.find(t => t.id === id);
@@ -36,6 +38,75 @@ function sample(marks, window, b) {
     return hits;
 }
 
+// Inspect the spawn coordinates before any motion. The scenery announces
+// a prop on its pickup, so a missing event or a shot in a dark lane fails.
+function checkSources(a, enemies, stage) {
+    const props = [];
+    a.fx = (name, data) => {
+        if (name === 'magpie' && data.spool || ['resonate', 'liftSilk', 'prominence'].includes(name)) {
+            props.push({ ...data, name, born: a.bp });
+        }
+    };
+    const add = a.F.add.bind(a.F);
+    a.F.add = spec => {
+        const here = p => p.x === spec.x && p.y === spec.y;
+        const atProp = p => {
+            const dt = a.bp - p.born;
+            if (dt < .4 || dt > 11) return false;
+            if (p.name === 'magpie') {
+                const bird = p.route(a.bp);
+                return here({ x: bird.x, y: bird.y + 13 });
+            }
+            if (p.name === 'prominence') return here(p) && Math.abs(dt - p.duration + .5) < .06;
+            if (Math.abs(a.bp - p.release) > .06) return false;
+            if (p.name === 'resonate') {
+                const cue = track('stage6');
+                for (const section of cue.sections) {
+                    if (section.name !== 'b') continue;
+                    const plane = alignment(section.name, a.bp - (section.startBar - 1) * cue.beatsPerBar);
+                    if (plane.weight < 1) continue;
+                    for (let i = 0; i < 12; i++) {
+                        const gem = socket(plane, i);
+                        if (gem.index === p.index && here(gem)) return true;
+                    }
+                }
+                return false;
+            }
+            for (let i = 0; i < p.n; i++) {
+                if (i !== p.hole && here(pendant(i, p.n, a.bp))) return true;
+            }
+            return false;
+        };
+        // A ray entering a prism and a white conductor both split during
+        // the field step, with the parent still at the split coordinates.
+        if (!enemies.some(e => !e.gone && !e.dead && here(e)) && !props.some(atProp)) {
+            assert.ok(a.F.list.some(b => b.age && !b.frozen && here(b)),
+                `stage ${stage} rank ${a.d} beat ${a.bp} has no emitter at ${spec.x},${spec.y}`);
+        }
+        return add(spec);
+    };
+}
+
+// Measure screen-space motion, including projected bullets whose polar
+// speed is zero. Ignore the charge and the subpixel start of a curve.
+function checkFinaleLaunch(history, b, framesPerBeat) {
+    if (!b.age || b.age > 2.5 * framesPerBeat) return;
+    const last = history.get(b);
+    if (!last) {
+        history.set(b, { x: b.x, y: b.y });
+        return;
+    }
+    const dx = b.x - last.x, dy = b.y - last.y;
+    last.x = b.x;
+    last.y = b.y;
+    if (dx * dx + dy * dy < 1) return;
+    const angle = Math.atan2(dy, dx);
+    last.first ??= angle;
+    assert.ok(Math.cos(angle - last.first) > Math.cos(145 * Math.PI / 180),
+        `Finale: ${b.type} doubled back after launch at age ${b.age}`);
+    if (b.orient === 'dir') assert.ok(Math.cos(angle - b.ang) > .9, 'Finale: sprite faces away from its path');
+}
+
 function exposure(n, d, phase, cue) {
     const F = new BulletField();
     const boss = phase && createBoss(BOSSES[STAGE_INFO[n].bossId], W / 2, 150);
@@ -54,6 +125,7 @@ function exposure(n, d, phase, cue) {
         phase.init?.(boss, a);
         end = phase.time * 60;
     } else {
+        checkSources(a, enemies, n);
         const bar = num => (num - 1) * cue.beatsPerBar;
         const section = name => cue.sections.find(s => s.name === name);
         for (const [name, offset, beat, fn] of STAGE_SCRIPTS[n]) {
@@ -64,10 +136,12 @@ function exposure(n, d, phase, cue) {
         midEnd = bar(section('midboss').endBar);
     }
 
+    const history = Number(n) === 6 && new WeakMap();
     const marks = new Uint32Array(cols * rows);
     let hits = 0, frames = 0;
     for (let frame = 0; frame < end; frame++) {
         const bp = frame / a.framesPerBeat, beat = Math.floor(bp), half = Math.floor(bp * 2);
+        F.sync(bp, a.framesPerBeat);
         Object.assign(a, { frame, bp, onBeat: a.beat !== beat, onHalf: a.half !== half, beat, half });
         player.x = 300 + 135 * Math.sin(frame / 74);
         for (let i = 0; i < pending.length;) {
@@ -88,7 +162,10 @@ function exposure(n, d, phase, cue) {
         F.step(a);
         assert.ok(F.list.length < F.limit);
         const window = 1 + Math.floor(frames / interval);
-        for (const b of F.list) hits += sample(marks, window, b);
+        for (const b of F.list) {
+            if (history) checkFinaleLaunch(history, b, a.framesPerBeat);
+            hits += sample(marks, window, b);
+        }
         frames++;
     }
     return hits * 100 / (marks.length * Math.ceil(frames / interval));

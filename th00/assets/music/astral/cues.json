@@ -548,9 +548,11 @@
     "beatsPerBar": 4,
     "file": "assets/music/astral/stage6.mp3",
     "offsetSec": 0.0,
-    "loopStartSec": 165.71428571428572,
-    "loopEndSec": 177.14285714285714,
-    "totalBars": 124,
+    "loopStartSec": 97.14285714285714,
+    "loopEndSec": 108.57142857142857,
+    "albumEndSec": 177.14285714285714,
+    "editBars": [[1, 1], [49, 109], [57, 57], [69, 117]],
+    "totalBars": 76,
     "sections": [
       {
         "name": "intro",
@@ -578,19 +580,9 @@
         "endBar": 69
       },
       {
-        "name": "c",
-        "startBar": 69,
-        "endBar": 93
-      },
-      {
-        "name": "climax",
-        "startBar": 93,
-        "endBar": 117
-      },
-      {
         "name": "outro_loop",
-        "startBar": 117,
-        "endBar": 125
+        "startBar": 69,
+        "endBar": 77
       }
     ]
   },

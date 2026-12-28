@@ -102,6 +102,7 @@ const fragmentShader = /* glsl */ `
     varying vec3 vRay;
     uniform sampler2D uMist, uForks;
     uniform vec3 uEyeDir;
+    uniform vec2 uTransit;
     uniform float uTime, uPulse, uOpen, uDawn, uChime, uEyeSize;
 
     mat2 spin(float a){
@@ -187,6 +188,20 @@ const fragmentShader = /* glsl */ `
         vec3 charge = mix(vec3(.52,.21,.97),vec3(.39,.77,1.),tone);
         storm += mask*(charge*(bolts*.92+glow*.52)+violet*lace*.72)*energy;
         storm += sky*min(.07,r*.06)*(1.-open);
+        if (uTransit.x > 0.) {
+            // Warm photosphere behind a dark limb. The thin outer light
+            // survives full coverage, with the old storm as its corona.
+            float moon = length(p - vec2(.14*uTransit.y,uTransit.y));
+            float lit = smoothstep(.94,.97,moon);
+            float disc = 1.-smoothstep(.995,1.02,r);
+            vec3 gold = vec3(1.,.61,.26);
+            float fire = .19+.48*pow(r,4.)+.24*thread.x+.15*knots.x;
+            vec3 sun = gold*max(.1,fire)+vec3(.09,.033,.08);
+            vec3 transit = mix(storm,mix(core,sun,lit),disc);
+            transit += gold*exp(-abs(r-1.)*29.)*(.58+.47*density);
+            transit += gold*(.64*bolts+.45*lace+.18)*corona;
+            storm = mix(storm,transit,uTransit.x);
+        }
         gl_FragColor = vec4(mix(sky,storm,smoothstep(.22,.6,facing)),1.);
     }`;
 

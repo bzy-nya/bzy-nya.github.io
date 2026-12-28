@@ -2,6 +2,10 @@
 // Loads atlases (bullets / items / pickups / hud / effects), character sheets,
 // portraits, scene textures and the soundtrack cue sheet.
 
+import { loadLettering } from './typography.js';
+import { loadPortraits } from './portraits.js';
+import { prepareSeals } from './boss-seals.js';
+
 const ROOT = 'assets/images/astral/';
 
 export const A = {
@@ -50,19 +54,14 @@ export function loadCampaignAssets(shared) {
         A.images.cirno = shared.cirnoSprite;
         A.images.enemy = shared.enemySpriteSheet;
         const tasks = ['bullets', 'items', 'pickups', 'hud', 'effects'].map(loadAtlas);
+        tasks.push(loadLettering());
+        tasks.push(loadImage(`${ROOT}boss-seals.svg`).then(prepareSeals));
         tasks.push(loadJSON(`${ROOT}sprites/sprites.json`).then(async (meta) => {
             await Promise.all(Object.entries(meta).map(async ([id, m]) => {
                 A.sprites[id] = { ...m, image: await loadImage(`${ROOT}${m.image}`) };
             }));
         }));
-        tasks.push(...PORTRAIT_IDS.map(async (id) => {
-            const variants = {};
-            const base = await tryImage(`${ROOT}portraits/${id}.png`);
-            variants.normal = base;
-            variants.happy = (await tryImage(`${ROOT}portraits/${id}_happy.png`)) || base;
-            variants.upset = (await tryImage(`${ROOT}portraits/${id}_upset.png`)) || base;
-            A.portraits[id] = variants;
-        }));
+        tasks.push(loadPortraits(A.portraits, name => tryImage(`${ROOT}portraits/${name}`)));
         tasks.push(loadJSON('assets/music/astral/cues.json')
             .then((list) => { list.forEach((c) => { A.cues[c.id] = c; }); }));
         await Promise.all(tasks);

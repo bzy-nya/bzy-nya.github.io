@@ -1,7 +1,9 @@
 // Stage 3 — 观星之塔. Ride the spiral stair past the suspended clock and
 // its winding train, then emerge beneath the equatorial rings of the dome.
-import { shots } from '../engine.js';
+import { mix, shots } from '../engine.js';
 import { THREE as T, loadTex, canvasTex, makeSky, makeMotes, glowSprite, sparkTex } from '../lib.js';
+import { placeRig } from '../../early-flights.js';
+import { pendulum } from '../../tower-flight.js';
 
 const TAU = Math.PI * 2;
 const MIST = [0.024, 0.033, 0.077];
@@ -53,6 +55,7 @@ function surface(U, body, map = null, transparent = false) {
             }`,
         fragmentShader: /* glsl */ `
             uniform float uTime, uPulse, uStop, uRelease, uGlass, uLight, uHand;
+            uniform vec3 uChase;
             uniform sampler2D uMap, uHours;
             varying vec2 vUv, vClip;
             varying vec3 vWorld, vN;
@@ -71,6 +74,10 @@ function surface(U, body, map = null, transparent = false) {
                 vec3 gold = mix(vec3(1.,.51,.16), vec3(.24,.74,1.), uStop);
                 vec3 ice = vec3(.18,.48,1.);
                 vec3 highlight = mix(gold,ice,smoothstep(.43,.58,vTint)) * uGlass;
+                // One travelling reflection per turn of the stair, from
+                // brass handrail to pinion. Its phase follows the pendulum.
+                float crest = .5 + .5*cos(vWorld.y*${TAU / PITCH} - uChase.z + vWorld.x*.009);
+                float chase = mix(uChase.x,uChase.y,smoothstep(-47.,47.,vWorld.x)) * crest*crest*crest;
                 vec3 col;
                 float alpha = 1.;
                 { ${body} }
@@ -108,7 +115,7 @@ function materials(U) {
         col = gold*(.018 + key*.14 + mix(.12,glint,detail)*.55 + reflection*.18 + second*.08) * (.62 + patina*2.);
         col += vec3(.32,.23,.17)*reflection*reflection*(.3+key);
         col += ice*(.055 + .26*edge*edge + .28*pow(max(0., -R.x),10.));
-        col += gold * (.24*uRelease + .035*uPulse) * key;
+        col += gold * (.24*uRelease + .035*uPulse + .61*chase) * key;
     `,
         loadTex('s3_step')
     );
@@ -121,6 +128,7 @@ function materials(U) {
         float key = max(0.,dot(N,normalize(vec3(-.35,.8,.42))));
         col = tex*(vec3(.22,.26,.4)+key*.41);
         col += tex.r*gold*.39*streak*streak;
+        col += gold*.34*chase*key*key;
         col += ice*.067*edge*edge;
     `,
             loadTex(name)
@@ -140,7 +148,7 @@ function materials(U) {
         float inset = abs(abs(p.x)*1.87 + abs(p.y)-.363);
         float lead = stroke(min(inset,seal),.008,fwidth(r));
         float star = 1.-smoothstep(.39,.42,d);
-        col = pane.rgb*.33 + highlight*hot*ray*(1.82 + uPulse*.24 + uRelease);
+        col = pane.rgb*.33 + highlight*hot*ray*(1.82 + uPulse*.24 + uRelease + 1.22*chase);
         col *= 1.-lead*.55;
         col += highlight*star*hot*(.8 + uPulse*.58);
     `,
@@ -608,8 +616,166 @@ function travel(bar, axis) {
         + t * (1 - t) * ((1 - t) * tangent(a, b, c) - t * tangent(b, c, d));
 }
 
+// Four hollow chimes on one toothed rail. The carriage and striker use
+// the same game coordinates as the orb and the fairies in clockLanes.
+function carillon(scene) {
+    const rig = new T.Group();
+    scene.add(rig);
+    const metal = (color) => new T.MeshBasicMaterial({ color, transparent: true, depthWrite: false, fog: false });
+    const bronze = metal(0xb38252);
+    const rail = new T.BoxGeometry(620, 2, 1);
+    for (const y of [81, 87]) mesh(rig, rail, bronze, 0, 400 - y);
+    const wheel = new T.Shape();
+    for (let i = 0; i <= 56; i++) {
+        const r = i % 4 < 2 ? 31 : 26;
+        const theta = i * TAU / 56;
+        wheel[i ? 'lineTo' : 'moveTo'](r * Math.cos(theta), r * Math.sin(theta));
+    }
+    const hollow = new T.Path();
+    hollow.absarc(0, 0, 23, 0, TAU, true);
+    wheel.holes.push(hollow);
+    const brass = new T.ExtrudeGeometry(wheel, { depth: .9, bevelEnabled: false });
+    const rim = new T.TorusGeometry(21, 1.15, 5, 40);
+    const rod = new T.BoxGeometry(1.7, 1, 1);
+    const stations = Array.from({ length: 5 }, (_, i) => {
+        const gear = mesh(rig, brass, metal(0xe4b165));
+        const ring = mesh(gear, rim, metal(i % 2 ? 0x7ceeff : 0xffdc87));
+        ring.material.blending = T.AdditiveBlending;
+        const rope = mesh(rig, rod, gear.material);
+        return { gear, ring, rope, start: -Infinity };
+    });
+    return { rig, stations, bronze, start: -Infinity };
+}
+
+function stepCarillon(state, D) {
+    const { rig, bronze, stations, start, train } = state;
+    const elapsed = D.bp - start;
+    const duration = train ? 17.5 : 14.5;
+    rig.visible = elapsed >= 0 && elapsed < duration;
+    if (!rig.visible) {
+        if (Number.isFinite(start) && (elapsed >= duration || elapsed < -1)) {
+            state.start = -Infinity;
+            for (const s of stations) s.passenger = null;
+        }
+        return;
+    }
+    placeRig(rig, D.cam);
+    bronze.opacity = .54 * T.MathUtils.smoothstep(Math.min(elapsed, duration - elapsed), 0, .88);
+    for (const s of stations) {
+        const { gear, ring, rope, passenger, slot } = s;
+        const t = D.bp - s.start;
+        if (passenger?.dead && !s.cut) s.cut = D.bp;
+        const left = Math.min((s.cut ?? Infinity) + .55 - D.bp, (slot === 4 ? 14 : 12.75) - t);
+        gear.visible = !!passenger && t >= 0 && left > 0;
+        rope.visible = slot !== 4 && gear.visible;
+        if (!gear.visible) {
+            if (left <= 0) s.passenger = null;
+            continue;
+        }
+        const { x, y } = passenger;
+        const pulse = Math.max(0, 1 - (D.bp - s.strike) * 2);
+        const fade = T.MathUtils.smoothstep(Math.min(t, left), 0, .5);
+        const drop = y - 84;
+        gear.position.set(x - 300, 316 - drop, 0);
+        gear.rotation.z = slot === 4 ? -x / 26 : (slot % 2 ? -1 : 1) * (D.v.hand + pulse * .21);
+        gear.scale.setScalar(1 + pulse * .16);
+        gear.material.color.set(D.v.locked ? 0x7ad0f3 : 0xe4b165);
+        gear.material.opacity = fade * (.56 + .23 * pulse);
+        ring.material.opacity = fade * (.27 + .65 * pulse);
+        const cord = Math.max(.01, drop - 29);
+        rope.position.set(x - 300, 316 - cord / 2, 0);
+        rope.scale.y = cord;
+    }
+}
+
+// A pair of smaller regulators in the foreground echoes the tower's
+// central clock. The ring is hollow so the passenger stays readable.
+function suspension(scene) {
+    const rig = new T.Group();
+    scene.add(rig);
+    const shaft = new T.BoxGeometry(3, 1, 2);
+    const bezel = new T.TorusGeometry(42, 2.3, 6, 48);
+    const inner = new T.TorusGeometry(35, 1.1, 4, 48);
+    const arms = [-1, 1].map(side => {
+        const arm = new T.Group();
+        rig.add(arm);
+        const style = { transparent: true, depthWrite: false, fog: false };
+        const brass = new T.MeshBasicMaterial({ ...style, color: 0xc89252 });
+        const enamel = new T.MeshBasicMaterial({ ...style, color: side < 0 ? 0x7deaff : 0xffc475,
+            blending: T.AdditiveBlending });
+        const rods = [-4, 4].map(x => mesh(arm, shaft, brass, x));
+        const bob = mesh(arm, bezel, brass);
+        mesh(bob, inner, enamel);
+        for (let n = 0; n < 12; n++) {
+            const angle = n * TAU / 12;
+            const tooth = mesh(bob, shaft, enamel, 42 * Math.sin(angle), -42 * Math.cos(angle));
+            tooth.rotation.z = angle;
+            tooth.scale.y = n % 3 ? 5 : 12;
+        }
+        return { side, arm, rods, bob, brass, enamel, start: -100 };
+    });
+    return { rig, arms };
+}
+
+function stepSuspension({ rig, arms }, D) {
+    rig.visible = false;
+    for (const piece of arms) {
+        const { arm, rods, bob, brass, enamel, start, side } = piece;
+        const t = D.bp - start;
+        arm.visible = t >= 0 && t < 17;
+        if (!arm.visible) { piece.start = -Infinity; continue; }
+        rig.visible = true;
+        const p = pendulum(side, t, piece.strikes);
+        arm.position.set(p.pivot - 300, 440, 0);
+        arm.rotation.z = p.angle;
+        const length = Math.max(.01, p.reach - 42);
+        for (const rod of rods) {
+            rod.scale.y = length;
+            rod.position.y = -length / 2;
+        }
+        bob.position.y = -p.reach;
+        bob.rotation.z = side * p.phase * TAU / 6;
+        const fade = T.MathUtils.smoothstep(p.reach, 0, 166);
+        brass.opacity = .78 * fade;
+        enamel.opacity = fade * (.41 + .49 * Math.cos(p.phase * Math.PI) ** 8);
+        brass.color.set(D.v.locked ? 0x7ad0f3 : 0xc89252);
+    }
+    if (rig.visible) placeRig(rig, D.cam);
+}
+
 export default {
     id: 3,
+    origin({ state, D }, side, project) {
+        if (D.sec === 'c' && D.cam.eye[1] - D.cam.target[1] > 232) {
+            const p = project(42 * side, -412, 0, -.27);
+            if (p) return { ...p, well: true };
+        }
+        // A brass finial marks every sixth tread. Between turns the
+        // stained glass comes into view, then the polar axis at the summit.
+        if (state.roof.group.visible) {
+            const bearing = state.polar.group.localToWorld(new T.Vector3(side * 118, 0, 5));
+            const p = project(bearing.x, bearing.y, bearing.z);
+            if (p && p.y > 72) return p;
+        }
+        let best, cost = Infinity;
+        const sample = (angle, radius, y, penalty) => {
+            if (Math.abs(y) > 330) return;
+            const p = project(-radius * Math.sin(angle), y, -radius * Math.cos(angle));
+            if (!p || p.y < 72 || (side && side * (p.x - 300) < 25)) return;
+            const d = Math.hypot(p.y - 158, p.x - 300 - side * 126) + penalty;
+            if (d < cost) { cost = d; best = p; }
+        };
+        for (const level of state.levels) {
+            if (!level.visible) continue;
+            for (let i = 0; i < SIDES; i++) {
+                const angle = TAU * i / SIDES + state.tower.rotation.y;
+                sample(angle, 191, level.position.y + PITCH * i / SIDES + 29, 0);
+                sample(angle, WALL - 1, level.position.y + 151, 110);
+                sample(angle, WALL - 6, level.position.y + 247, 140);
+            }
+        }
+        return best;
+    },
     shots: shots(
         {
             eye: [0, 32, 151],
@@ -660,6 +826,7 @@ export default {
 
     build({ scene, U }) {
         for (const k of ['uStop', 'uRelease', 'uHand', 'uGlass', 'uLight']) U[k] = { value: 0 };
+        U.uChase = { value: new T.Vector3() };
         const m = materials(U);
         const sky = makeSky(U, {
             tex: loadTex('s3_sky'),
@@ -713,12 +880,18 @@ export default {
             place: 'p.y = mod(p.y-uScroll*.78+340.,680.)-340.; fade *= 1.-smoothstep(258.,334.,abs(p.y));'
         });
         scene.add(dust);
-        return { tower, levels, clock, works, winding, regulator, polar, sky, roof, ceiling };
+        return { tower, levels, clock, works, winding, regulator, polar, sky, roof, ceiling,
+            suspension: suspension(scene), carillon: carillon(scene) };
     },
 
     onSection(st, D) {
         const v = D.v;
-        if (v.time === undefined) Object.assign(v, { delay: 0, time: 0, hand: 0, goal: 0, release: 0, stop: 0, swing: 0, pulse: 0, glint: 0 });
+        if (D.f === 1) {
+            for (const arm of st.suspension.arms) arm.start = -100;
+            st.carillon.start = -Infinity;
+            for (const s of st.carillon.stations) { s.passenger = null; s.start = -Infinity; }
+        }
+        if (v.time === undefined) Object.assign(v, { delay: 0, time: 0, hand: 0, goal: 0, release: 0, stop: 0, swing: 0, pulse: 0, glint: 0, chimes: [] });
         v.locked = false;
     },
 
@@ -728,6 +901,18 @@ export default {
     },
 
     onEvent(st, D, e) {
+        if (e.name === 'carillon') {
+            st.carillon.start = e.start;
+            st.carillon.train = e.train;
+        }
+        if (e.name === 'carrier') Object.assign(st.carillon.stations[e.slot], e, { strike: -Infinity, cut: null });
+        if (e.name === 'chime') st.carillon.stations[e.slot].strike = D.bp;
+        if (e.name === 'swing') Object.assign(st.suspension.arms[e.side > 0 ? 1 : 0], {
+            start: e.start, strikes: e.strikes
+        });
+        if (e.name === 'motif') {
+            D.v.chimes.push({ start: D.v.swing, side: e.side, power: e.strength, entry: e.part === 'entry' });
+        }
         if (e.name === 'freeze') D.v.locked = true;
         // Several enemies can release their stopped shots on the same beat.
         if (e.name === 'tick' && D.v.lastTick !== D.f) {
@@ -762,8 +947,14 @@ export default {
         }
         if (D.sec === 'b') D.cam.eye[0] -= 86 * arc(4, 13);
         if (D.sec === 'c') {
-            D.cam.target[2] += 91 * arc(3, 14);
-            D.cam.roll += 0.24 * arc(3, 14);
+            // Look along the lift's axis. Leave a small horizontal offset
+            // even at the steepest angle so the camera never flips its up.
+            const lean = arc(1, 16);
+            D.cam.eye[0] -= 50 * lean;
+            D.cam.eye[2] -= 77 * lean;
+            D.cam.target[0] += 24 * lean;
+            D.cam.target[2] += 36 * lean;
+            D.cam.roll += .27 * lean;
         }
         if (D.sec === 'climax') {
             D.cam.target[1] += 62 * arc(5, 15);
@@ -797,6 +988,22 @@ export default {
         U.uRelease.value = v.glint;
         U.uGlass.value = p.glass;
         U.uLight.value = p.light;
+        // Use the time of the escapement, so the travelling light and
+        // camera follow the same rest and release as the gear train.
+        const swing = v.swing * TAU / 4;
+        const chase = U.uChase.value.set(0, 0, swing);
+        let pan = 0;
+        for (let i = v.chimes.length - 1; i >= 0; i--) {
+            const note = v.chimes[i];
+            const age = v.swing - note.start;
+            const length = note.entry ? 4 : 1.5;
+            if (age >= length) { v.chimes.splice(i, 1); continue; }
+            const amount = note.power * T.MathUtils.smoothstep(age, 0, .22) * (1 - T.MathUtils.smoothstep(age, .22, length));
+            if (note.side <= 0) chase.x = Math.max(chase.x, amount);
+            if (note.side >= 0) chase.y = Math.max(chase.y, amount);
+            if (note.entry) pan += note.side * note.power * Math.sin(Math.PI * age / length) ** 2;
+        }
+        D.cam.target[0] += 13 * T.MathUtils.clamp(pan, -1, 1);
         tower.rotation.y = v.spin;
         for (let i = 0; i < levels.length; i++) {
             const h = (Math.floor(v.climb / PITCH) + i - 3) * PITCH;
@@ -822,6 +1029,19 @@ export default {
         sky.material.uniforms.uBright.value = 0.75 + p.crown * 0.68;
         const t = v.time / 60;
         D.cam.eye[0] += 18 * p.crown * Math.sin(t * 0.32);
+        // Hold the framing as well as the lift. Ease out the difference
+        // from the music director over the first beat after the pawl opens.
+        if (v.locked) {
+            v.heldCamera ??= D.cam;
+            D.cam = v.heldCamera;
+            v.resume = 0;
+        } else if (v.heldCamera) {
+            v.resume += dt;
+            D.cam = mix(v.heldCamera, D.cam, T.MathUtils.smoothstep(v.resume, 0, 1));
+            if (v.resume >= 1) v.heldCamera = null;
+        }
+        stepSuspension(st.suspension, D);
+        stepCarillon(st.carillon, D);
         const { works, winding, regulator, polar } = st;
         works.position.y = -v.climb;
         // Cull whole stations only beyond both caps, including the lowest
@@ -834,12 +1054,14 @@ export default {
         clock.short.rotation.z = 1.8 - v.hand / 12;
         clock.outer.rotation.z = -v.hand * 0.13;
         for (const { gear, ratio, phase } of clock.train) gear.rotation.z = phase - clock.outer.rotation.z * ratio;
-        // The first volley holds on beat 37. Start at the bottom of the
-        // arc so the bob reaches its left turning point on that rest.
-        clock.pendulum.rotation.z = -Math.sin((v.swing * TAU) / 4) * 0.34;
+        // Catch the first two turns on the pickups to beats 36 and 40.
+        // The first catch is on the right, the answer is on the left.
+        const beat = D.bp;
+        const turn = Math.max(0, Math.min(1, (beat - 36) / 3)) + Math.max(0, beat - 40) / 2;
+        clock.pendulum.rotation.z = .34 * (beat < 35 ? -Math.sin(beat * TAU / 4) : Math.cos(turn * Math.PI));
         const h = clock.group.position.y - v.climb;
         const bob = h - 94 - 174 * Math.cos(clock.pendulum.rotation.z);
-        const glimmer = 0.58 + v.pulse * 0.38 + v.glint * 0.65;
+        const glimmer = 0.58 + v.pulse * 0.38 + v.glint * 0.65 + .35 * Math.max(chase.x, chase.y);
         const fade = (y) => 1 - T.MathUtils.smoothstep(Math.abs(y), 190, 389);
         // The bare bulb and its additive sprite bypass the brass shader's
         // falloff. Dim both before they reach the player's dodging lane.

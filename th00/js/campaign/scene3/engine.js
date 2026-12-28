@@ -103,8 +103,8 @@ export class Director {
         this.beatPhase = bp - beat;
         // Let light build into the accent. Gameplay still receives a discrete
         // beat, but exposure and camera position are continuous at the crest.
-        this.pulse = 0.79 * (0.5 + 0.5 * Math.cos(this.beatPhase * Math.PI * 2)) ** 3;
-        this.barPulse = 0.9 * (0.5 + 0.5 * Math.cos(bp * Math.PI * 2 / meter)) ** (4 * meter);
+        this.pulse = sc.dynamics?.pulse ?? 0.79 * (0.5 + 0.5 * Math.cos(this.beatPhase * Math.PI * 2)) ** 3;
+        this.barPulse = sc.dynamics?.barPulse ?? 0.9 * (0.5 + 0.5 * Math.cos(bp * Math.PI * 2 / meter)) ** (4 * meter);
         if (beat !== this.lastBeat && bp >= 0) {
             const down = beat % meter === 0;
             this.beat = beat;
@@ -222,6 +222,18 @@ export function instantiate(stageModule) {
 
 const tmpTarget = new THREE.Vector3();
 
+export function poseCamera(cam, pose) {
+    cam.fov = (pose.fov * 180) / Math.PI;
+    cam.near = 1; cam.far = 3000;
+    cam.updateProjectionMatrix();
+    cam.position.set(...pose.eye);
+    tmpTarget.set(...pose.target);
+    cam.up.set(0, 1, 0);
+    cam.lookAt(tmpTarget);
+    cam.rotateZ(pose.roll);
+    cam.updateMatrixWorld();
+}
+
 // Simulation consumes the same clock sample as the bullets. A second draw of
 // a paused frame must not advance shots or replay a one-off event.
 export function advanceInstance(inst, sc) {
@@ -242,15 +254,7 @@ export function renderInstance(inst, g, sc) {
     const E = getEngine();
     const { scene, D } = inst;
     const cam = E.camera;
-    cam.fov = (D.cam.fov * 180) / Math.PI;
-    cam.near = 1; cam.far = 3000;
-    cam.updateProjectionMatrix();
-    cam.position.set(...D.cam.eye);
-    tmpTarget.set(...D.cam.target);
-    cam.up.set(0, 1, 0);
-    cam.lookAt(tmpTarget);
-    cam.rotateZ(D.cam.roll);
-    cam.updateMatrixWorld();
+    poseCamera(cam, D.cam);
     scene.traverse((o) => { if (o.userData.followCamera) o.position.copy(cam.position); });
 
     const fog = D.cur.fog;

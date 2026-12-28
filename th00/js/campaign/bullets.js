@@ -4,6 +4,7 @@
 
 import { A, drawFrame } from './assets.js';
 import { renderTelegraphs, stepTail } from './telegraph.js';
+import { drawFrost } from './frost.js';
 
 export const W = 600;
 export const H = 800;
@@ -43,6 +44,20 @@ export class BulletField {
         this.emitters = new Set();
         this.cues = [];
         this.limit = 1800;
+        this.spawnFrames = SPAWN_FRAMES;
+        this.launchBeat = null;
+    }
+
+    // A standard wind-up takes an eighth note. Keep the actual release on
+    // the audio clock as well as a frame estimate for telegraphs and the AI.
+    sync(bp, framesPerBeat) {
+        this.launchBeat = (Math.floor(bp * 2) + 1) / 2;
+        this.spawnFrames = Math.ceil((this.launchBeat - bp) * framesPerBeat);
+        // Off-grid helpers (e.g. individual threads) keep their own spacing.
+        if (this.spawnFrames < framesPerBeat * .38) {
+            this.launchBeat = null;
+            this.spawnFrames = SPAWN_FRAMES;
+        }
     }
 
     clear() {
@@ -61,9 +76,10 @@ export class BulletField {
         if (this.list.length >= this.limit) return null;
         const type = TYPES[spec.type] ? spec.type : 'ball';
         const t = TYPES[type];
-        const delay = Math.max(0, Math.round(spec.delay ?? (spec.noSpawn ? 0 : SPAWN_FRAMES)));
+        const delay = Math.max(0, Math.round(spec.delay ?? (spec.noSpawn ? 0 : this.spawnFrames)));
         const b = {
             x: spec.x, y: spec.y,
+            driftX: 0, driftY: 0,
             ang: spec.ang ?? Math.PI / 2,
             spd: spec.spd ?? 2,
             accel: spec.accel || 0,
@@ -75,6 +91,9 @@ export class BulletField {
             r: t.r * S * (spec.scale || 1) * 0.92,
             scale: (spec.scale || 1) * S,
             delay, warmup: delay, grace: 0,
+            launchBeat: spec.launchBeat ?? (spec.delay == null && !spec.noSpawn ? this.launchBeat : null),
+            prepare: spec.prepare || null,
+            onLaunch: null,
             trail: spec.trail ? new Float32Array(18) : null,
             pathLength: 0,
             opening: 0,
@@ -97,7 +116,12 @@ export class BulletField {
     // Moves bullets, returns nothing; collision is handled by the caller.
     step(ctx) {
         for (let i = this.cues.length - 1; i >= 0; i--) {
-            if (--this.cues[i].left < 0) this.cues.splice(i, 1);
+            const cue = this.cues[i];
+            if (--cue.left < 0 || cue.source?.dead || cue.source?.gone) this.cues.splice(i, 1);
+            else if (cue.source) {
+                cue.x = cue.source.x;
+                cue.y = cue.source.y;
+            }
         }
         const L = this.list;
         const count = L.length;
@@ -115,10 +139,33 @@ export class BulletField {
                 L[w++] = b;
                 continue;
             }
-            if (b.delay > 0) {
-                b.delay--;
-                L[w++] = b;
-                continue;
+            if (b.delay || b.source) {
+                // The shooter owns a direct shot up to the release tick.
+                if (b.source) {
+                    if (b.source.dead || b.source.gone) {
+                        b.dead = true;
+                        continue;
+                    }
+                    b.x = b.source.x;
+                    b.y = b.source.y;
+                }
+                // Project the wind-up on the release tick as well. A moving
+                // shooter's last position must not overwrite the visible tip.
+                if (b.prepare) b.prepare(b, ctx);
+                // A fixed delay counts down to zero one tick before first
+                // motion. Keep ownership through that last tick too.
+                if (b.delay && (b.launchBeat === null || ctx.bp < b.launchBeat)) {
+                    b.delay = Math.max(b.launchBeat === null ? 0 : 1, b.delay - 1);
+                    L[w++] = b;
+                    continue;
+                }
+                b.delay = 0;
+                b.prepare = null;
+                if (b.source?.kind) {
+                    b.source.firing = 9;
+                    b.source.charge = 0;
+                }
+                b.source = null;
             }
             // A split in the player's immediate vicinity needs enough
             // travel time to read, even when it skips the launch flash.
@@ -132,8 +179,18 @@ export class BulletField {
             }
             if (b.grace) b.grace--;
             const x = b.x, y = b.y;
+            if (b.onLaunch) {
+                b.onLaunch();
+                b.onLaunch = null;
+            }
             b.age++;
-            if (b.update) b.update(b, ctx);
+            if (b.update) {
+                b.update(b, ctx);
+                // Some orbit and lens scripts place the bullet directly,
+                // even while its ordinary polar speed is zero.
+                b.driftX = b.x - x;
+                b.driftY = b.y - y;
+            }
             if (b.dead) continue;
             b.spd += b.accel;
             if (b.spd < b.minSpd) b.spd = b.minSpd;
@@ -174,11 +231,11 @@ export class BulletField {
         this.list.length = 0;
     }
 
-    cancelWhere(pred, onEach) {
+    cancelWhere(pred, onEach, { flash = true } = {}) {
         for (const b of this.list) {
             if (!b.dead && pred(b)) {
                 b.dead = true;
-                this.cancels.push({ x: b.x, y: b.y, t: 0 });
+                if (flash) this.cancels.push({ x: b.x, y: b.y, t: 0 });
                 onEach?.(b);
             }
         }
@@ -198,7 +255,7 @@ export class BulletField {
         g.globalCompositeOperation = 'lighter';
         for (let i = 0; i < L.length; i++) {
             const b = L[i];
-            if (b.delay <= 0) continue;
+            if (b.delay <= 0 || b.prepare || b.frozen || b.source?.dead || b.source?.gone) continue;
             const origin = Math.round(b.y) * 4096 + Math.round(b.x);
             if (this.emitters.has(origin)) continue;
             this.emitters.add(origin);
@@ -207,10 +264,16 @@ export class BulletField {
             drawFrame(g, 'bullets', `spawn.${b.color in SPAWN_OK ? b.color : 'white'}`, b.x, b.y, b.scale * (.64 + .58 * k), 0, light);
         }
         g.restore();
+        // The frozen field is safe. Draw it under all still-dangerous shots.
+        for (const b of L) if (b.frozen && b.frost && !b.delay) {
+            const rot = b.orient === 'dir' ? b.ang + Math.PI / 2 : b.spin;
+            drawFrame(g, 'bullets', `${b.type}.${b.color}`, b.x, b.y, b.scale, rot, .57);
+        }
+        drawFrost(g, L);
         for (let layer = 0; layer <= 4; layer++) {
             for (let i = 0; i < L.length; i++) {
                 const b = L[i];
-                if (b.layer !== layer || b.delay > 0) continue;
+                if (b.layer !== layer || b.delay > 0 || (b.frozen && b.frost)) continue;
                 let rot = 0;
                 if (b.orient === 'dir') rot = b.ang + Math.PI / 2;
                 else if (b.orient === 'spin') rot = b.spin;
@@ -226,10 +289,12 @@ export class BulletField {
         for (let i = 0; i < L.length; i++) if (L[i].frozen > 0) { any = true; break; }
         if (any) {
             g.save();
+            this.emitters.clear();
             g.globalCompositeOperation = 'lighter';
             for (let i = 0; i < L.length; i++) {
                 const b = L[i];
                 if (b.frozen <= 0) continue;
+                if (b.frost) continue;
                 const fl = b.frozen < 20 ? .58 + .22 * Math.cos(b.frozen * Math.PI / 10) : .8;
                 drawFrame(g, 'effects', `option.cirno.${(b.frozen >> 3) % 4}`, b.x, b.y, Math.max(1.2, b.scale * 0.8), 0, fl);
             }

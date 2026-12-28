@@ -72,7 +72,7 @@ const vertexShader = /*glsl*/ `
     attribute float finish;
     varying vec3 vW,vN,vLocal;
     varying vec2 vUV;
-    varying float vKind,vSignal;
+    varying float vKind,vSignal,vBank;
     void main(){
         mat4 pose=modelMatrix*instanceMatrix;
         vec4 p=pose*vec4(position,1.);
@@ -82,6 +82,7 @@ const vertexShader = /*glsl*/ `
         vUV=uv;
         vKind=finish;
         vSignal=instanceColor.r;
+        vBank=instanceColor.g;
         gl_Position=projectionMatrix*viewMatrix*p;
     }`;
 
@@ -92,7 +93,7 @@ const fragmentShader = /*glsl*/ `
     uniform mat4 uSunView;
     varying vec3 vW,vN,vLocal;
     varying vec2 vUV;
-    varying float vKind,vSignal;
+    varying float vKind,vSignal,vBank;
     float visibility(vec3 n){
         vec3 s=(uSunView*vec4(vW+n*.74,1.)).xyz*.5+.5;
         s.z-=.00055;
@@ -184,6 +185,15 @@ const fragmentShader = /*glsl*/ `
             col=base*(.64+.35*rim)+accent*.17;
         }
         if(abs(vKind-4.)>.5)col*=mix(vec3(.265,.369,.635),vec3(1.),light);
+        // A struck house catches light first in its inlay, then along
+        // the edges of its porcelain. The masonry itself never kicks.
+        if(abs(vBank)>.5){
+            vec3 note=vBank<0.?vec3(.06,1.3,1.96):vec3(1.95,1.1,.08);
+            if(vBank>1.5)note=vec3(1.7,.34,1.88);
+            float stroke=1.-smoothstep(1.,8.,abs(vLocal.y-(100.+14.*vSignal)));
+            col+=note*vSignal*(.28+stroke*.56+rim*.27);
+            if(abs(vKind-4.)<.5)col=note*(.35+vSignal*3.);
+        }
         col*=1.-.53*smoothstep(.78,1.,rim);
         float depth=smoothstep(90.,865.,d);
         vec3 shade=mix(vec3(.125,.122,.31),vec3(.26,.205,.41),uDawn);
@@ -330,6 +340,31 @@ function sounder() {
     return b.build();
 }
 
+// The instrument stays in the apse. During an axial shot the camera
+// looks straight through it. Keep the crystal faces in the same plane
+// used by the score, behind all of the foreground colonnades.
+function frameDial(dial) {
+    const view = new T.Object3D();
+    const center = V();
+    return (v, cam) => {
+        const p = v.alignment;
+        dial.quaternion.identity();
+        if (p?.weight) {
+            view.position.set(...cam.eye);
+            view.lookAt(...cam.eye.map((x, i) => 2 * x - cam.target[i]));
+            view.rotateZ(cam.roll);
+            const depth = 605;
+            const units = depth * Math.tan(cam.fov / 2) / 400;
+            const size = p.radius * units / 119;
+            center.set((p.x - 300) * units, (400 - p.y) * units, -depth - size * 6)
+                .applyQuaternion(view.quaternion).add(view.position);
+            v.instrument.lerp(center, p.weight);
+            dial.quaternion.slerp(view.quaternion, p.weight);
+            v.aperture = T.MathUtils.lerp(v.aperture, size, p.weight);
+        }
+        dial.position.copy(v.instrument);
+    };
+}
 function gnomon() {
     const b = new Order();
     for (const s of [-1, 1]) {
@@ -358,10 +393,13 @@ function orbit() {
 // common base, so the pediment, drums and foundation cross the seam as one.
 export function sanctuary(scene, U) {
     const material = new T.ShaderMaterial({ uniforms: U, vertexShader, fragmentShader });
+    const dial = new T.Group();
+    scene.add(dial);
+    const frame = frameDial(dial);
     const tmp = new T.Object3D(),
         color = new T.Color();
     const batches = [];
-    function batch(geometry, count) {
+    function batch(geometry, count, parent = scene) {
         const mesh = new T.InstancedMesh(geometry, material, count);
         mesh.frustumCulled = false;
         mesh.layers.enable(1);
@@ -369,15 +407,15 @@ export function sanctuary(scene, U) {
         mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
         mesh.setColorAt(0, color);
         batches.push(mesh);
-        scene.add(mesh);
-        return (x, y, z, scale = 1, yaw = 0, roll = 0, pitch = 0, signal = 0) => {
+        parent.add(mesh);
+        return (x, y, z, scale = 1, yaw = 0, roll = 0, pitch = 0, signal = 0, bank = 0) => {
             if (scale < 0.001) return;
             tmp.position.set(x, y, z);
             tmp.rotation.set(pitch, yaw, roll, 'ZYX');
             tmp.scale.setScalar(scale);
             tmp.updateMatrix();
             mesh.setMatrixAt(mesh.count, tmp.matrix);
-            mesh.setColorAt(mesh.count++, color.setRGB(signal, 0, 0));
+            mesh.setColorAt(mesh.count++, color.setRGB(signal, bank, 0));
         };
     }
     const gate = batch(temple(true), 1);
@@ -385,18 +423,21 @@ export function sanctuary(scene, U) {
     const pair = batch(landing(), 44);
     const stairs = batch(stair(), 50);
     const panels = [batch(walk(-1), 34), batch(walk(1), 34)];
-    const scales = batch(sounder(), 12),
-        needles = batch(gnomon(), 3),
-        courses = batch(orbit(), 2);
+    const scales = batch(sounder(), 12, dial),
+        needles = batch(gnomon(), 3, dial),
+        courses = batch(orbit(), 2, dial);
     const smooth = T.MathUtils.smoothstep;
     const wrap = (z, period) => 390 - T.MathUtils.euclideanModulo(390 - z, period);
     // Let remote copies peel away from the aperture before they recycle.
     // A scaled-down black building against the lightning reads as a speck.
     const emerge = (z) => smooth(z, -1260, -830);
     const retreat = (z) => 0.003 * Math.max(0, -z - 596) ** 2;
-    return (v) => {
+    return (v, cam) => {
         const { travel, gateZ, phase, time: t } = v;
         const open = U.uOpen.value;
+        // The two aisles part slowly as the camera draws level with
+        // the eye. Keep the whole upper arc clear of passing lintels.
+        const clearance = v.alignment?.weight || 0;
         for (const mesh of batches) mesh.count = 0;
 
         // A single monumental entrance, crossed once in the overture.
@@ -425,10 +466,13 @@ export function sanctuary(scene, U) {
                 const k = (i + (side < 0 ? 0 : 3)) % 5;
                 if (z > gateZ - 121) continue;
                 const perspective = Math.max(0, -z - 102);
-                const xx = side * (123 + open * 64 + (k === 3 ? 31 : 0) + perspective * perspective * 0.00076 + retreat(z));
+                const xx = side * (123 + open * 64 + (k === 3 ? 31 : 0) + perspective * perspective * .00076
+                    + retreat(z) + clearance * (22 + .32 * perspective));
                 const yy = [-5, -5, -5, -72, -147][k] + open * (44 * Math.sin(i * 1.8 + t * 0.41) - 40);
                 const tilt = -side * open * (0.28 + 0.47 * Math.sin(i * 0.68 + t * 0.28));
-                if (k !== 3) pair(xx, yy, z, emerge(z), side * 0.16, tilt);
+                if (k !== 3) {
+                    pair(xx, yy, z, emerge(z), side * 0.16, tilt);
+                }
                 if (k === 1 || k === 3) stairs(xx, yy - 103, z + 108, emerge(z), 0, tilt);
             }
             // Repeated sanctuaries and staircases on perpendicular planes.
@@ -441,7 +485,7 @@ export function sanctuary(scene, U) {
                 const y = [279, -250, 128][j];
                 const turn = j === 0 ? PI : j === 1 ? 0 : (side * PI) / 2;
                 const away = retreat(z);
-                const x = side * ([356, 312, 397][j] + open * 52 + away);
+                const x = side * ([356, 312, 397][j] + open * 52 + away + 130 * clearance);
                 shrine(x, y, z, 0.85 * size, -side * (0.35 + 0.23 * j), turn);
                 stairs(x - side * 110, y + (j === 0 ? 90 : -92), z + 64, 1.04 * size, -side * 1.19, turn);
                 pair(side * (375 + away), -y * 0.81, z - 79, 1.5 * size, 0.08, (-side * PI) / 2);
@@ -451,34 +495,34 @@ export function sanctuary(scene, U) {
 
         // An open planetary instrument. The storm can always be seen
         // through it; the twelve contacts are separate from the outer orbit.
-        const center = v.instrument,
-            scale = v.aperture;
-        const scatter = 1 - smooth(v.tune, 0, 1);
+        frame(v, cam);
+        const scale = v.aperture;
+        const p = v.alignment, lock = p?.weight || 0;
+        const scatter = (1 - smooth(v.tune, 0, 1)) * (1 - lock);
+        const rotation = p ? T.MathUtils.lerp(phase * .13, p.turn + p.offset * PI / 6, lock) : phase * .13;
         for (let i = 0; i < 12; i++) {
             const power = U.uHouses.value[i],
-                a = (i * TAU) / 12 + phase * 0.13;
-            const r = (power * 8 + open * 4) * scale + scatter * (372 + 82 * Math.sin(i * 3.47 + phase * 0.6));
+                a = (i * TAU) / 12 + rotation;
+            const r = scatter * (372 + 82 * Math.sin(i * 3.47 + phase * .6));
             scales(
-                center.x + Math.sin(a) * r,
-                center.y + Math.cos(a) * r,
-                center.z,
+                Math.sin(a) * r,
+                Math.cos(a) * r,
+                0,
                 scale,
                 0,
                 -a + scatter * phase * 0.38,
                 scatter * 0.68,
-                power
+                power, v.bank[i]
             );
         }
         for (let i = 0; i < 3; i++) {
             const a = phase * 0.24 + (i * TAU) / 3;
             const r = scatter * 498;
-            needles(center.x - Math.sin(a) * r, center.y + Math.cos(a) * r, center.z, scale, 0, a);
+            needles(-Math.sin(a) * r, Math.cos(a) * r, 0, scale, 0, a);
         }
         for (let s of [-1, 1]) {
             courses(
-                center.x,
-                center.y,
-                center.z,
+                0, 0, 0,
                 scale * (1 + 4 * scatter),
                 s * (0.63 + 0.17 * Math.sin(phase * 0.4)),
                 phase * 0.19 + s * 0.75,

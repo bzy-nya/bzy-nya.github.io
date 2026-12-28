@@ -4,6 +4,7 @@
 
 import { A, drawFrame } from './assets.js';
 import { W, H, S } from './bullets.js';
+import { GAME_CONSTANTS } from '../core/config.js';
 
 export const CHARS = {
     cirno: {
@@ -44,7 +45,7 @@ export const GRAZE_R = 26;
 // keyCodes
 const K = {
     left: 37, up: 38, right: 39, down: 40, a: 65, d: 68, w: 87, s: 83,
-    shift: 16, z: 90, x: 88, c: 67, q: 81, e: 69, r: 82, space: 32
+    shift: 16, z: 90, x: 88, c: 67, q: 81, space: 32
 };
 
 export function createPlayer(slot, fast, slow, x, y, coop = false) {
@@ -57,19 +58,45 @@ export function createPlayer(slot, fast, slow, x, y, coop = false) {
         opts: [], gauge: 50,
         charge: 0, specialCd: 0, teleTrail: [],
         bombT: 0, bombChar: null, bombFocus: false,
-        input: {}, pointer: null
+        input: {}, pointer: null, pilotKeys: null
     };
 }
 
-export function readInput(p, keys, coop, autoFire) {
+function stickAxis(value) {
+    return Number.isFinite(value) && Math.abs(value) > GAME_CONSTANTS.INPUT.GAMEPAD_DEADZONE ? value : 0;
+}
+
+export function readInput(p, keys, coop, autoFire, pad = null) {
     const i = p.input;
+    i.stickX = i.stickY = 0;
     if (!coop || p.slot === 1) {
         i.l = keys[K.left] || keys[K.a]; i.r = keys[K.right] || keys[K.d];
         i.u = keys[K.up] || keys[K.w]; i.dn = keys[K.down] || keys[K.s];
         i.focus = keys[K.shift] || (coop && keys[K.q]);
         i.shoot = coop || keys[K.z] || autoFire;
-        i.bomb = keys[coop ? K.e : K.x];
-        i.special = keys[coop ? K.r : K.c];
+        i.bomb = keys[K.x];
+        i.special = keys[K.c];
+        if (!coop && pad && pad.connected !== false) {
+            const held = index => !!pad.buttons?.[index]?.pressed;
+            i.l ||= held(14); i.r ||= held(15);
+            i.u ||= held(12); i.dn ||= held(13);
+            i.stickX = stickAxis(pad.axes?.[0]);
+            i.stickY = stickAxis(pad.axes?.[1]);
+            i.focus ||= held(6);
+            i.shoot ||= held(0);
+            i.bomb ||= held(1);
+            i.special ||= held(2);
+        }
+        if (!coop && p.pointer && !autoFire) {
+            const pointer = p.pointer;
+            i.focus ||= !!pointer.focus;
+            i.shoot ||= !!pointer.shoot;
+            i.bomb ||= !!pointer.bomb;
+            i.special ||= !!(pointer.special || pointer.specialTap);
+            // Mouse taps can begin and end between ticks. Keep the held
+            // special separately so Cirno can charge until button release.
+            pointer.bomb = pointer.specialTap = false;
+        }
     } else {
         const pointer = p.pointer;
         i.focus = !!pointer?.focus;
@@ -102,8 +129,20 @@ function optionLayout(p) {
     return out;
 }
 
+function selectForm(p, focus, world) {
+    p.focus = focus;
+    if (p.coop) return;
+    const want = focus ? p.slow : p.fast;
+    if (want === p.char) return;
+    p.char = want;
+    p.charge = 0;
+    world.onSwap?.(p);
+}
+
 export function updatePlayer(p, world) {
     const inp = p.input;
+    const lastKeys = p.pilotKeys;
+    p.pilotKeys = null;
     p.anim++;
     if (p.specialCd > 0) p.specialCd--;
     if (p.invuln > 0) p.invuln--;
@@ -116,41 +155,53 @@ export function updatePlayer(p, world) {
     }
     if (!p.alive) return;
 
-    // death-bomb window
+    // A death-bomb must read Shift on the cast tick too.
     if (p.dying > 0) {
         p.dying--;
-        if (inp.bombEdge && world.tryBomb(p)) {
-            p.dying = 0;
-            return;
+        if (inp.bombEdge) {
+            selectForm(p, !!inp.focus, world);
+            if (world.tryBomb(p)) {
+                p.dying = 0;
+                return;
+            }
         }
         if (p.dying === 0) world.killPlayer(p);
         return;
     }
 
-    p.focus = !!inp.focus;
-    if (!p.coop) {
-        const want = p.focus ? p.slow : p.fast;
-        if (want !== p.char) {
-            p.char = want;
-            p.charge = 0;
-            world.onSwap?.(p);
-        }
-    }
+    // The pilot's input must select the character before resolving speed,
+    // options and shots, just like holding Shift on the keyboard.
+    const pilot = world.autoplay?.(p);
+    selectForm(p, pilot ? pilot.focus : !!inp.focus, world);
 
-    const pointer = !world.autoplay && p.pointer;
+    const pointer = !pilot && p.pointer;
     let mx = (inp.r ? 1 : 0) - (inp.l ? 1 : 0);
     let my = (inp.dn ? 1 : 0) - (inp.u ? 1 : 0);
-    if (world.autoplay) {
-        const a = world.autoplay(p);
-        mx = a.mx; my = a.my; p.focus = a.focus;
+    const stick = !pointer && !pilot && !mx && !my && !!(inp.stickX || inp.stickY);
+    if (pilot) {
+        mx = pilot.mx;
+        my = pilot.my;
+        // Show held inputs even during shot cooldown or at a screen edge.
+        // Planner moves can be shared, so keep a separate record per pilot.
+        const keys = p.pilotKeys = lastKeys ?? {};
+        keys.mx = mx;
+        keys.my = my;
+        keys.focus = p.focus;
+        keys.shoot = !!inp.shoot && !world.noShoot;
     } else if (pointer) {
         mx = pointer.x - p.x;
         my = pointer.y - p.y;
+    } else if (stick) {
+        mx = inp.stickX;
+        my = inp.stickY;
     }
     const ch = CHARS[p.char];
     const sp = p.focus ? ch.focusSpeed : ch.speed;
     // Keep the keyboard speed and collision cadence, even on a large flick.
-    const step = pointer ? sp / Math.max(sp, Math.hypot(mx, my)) : (mx && my ? sp * Math.SQRT1_2 : sp);
+    let step = sp;
+    if (pointer) step /= Math.max(sp, Math.hypot(mx, my));
+    else if (stick) step /= Math.max(1, Math.hypot(mx, my));
+    else if (mx && my) step *= Math.SQRT1_2;
     const ox = p.x;
     p.x = Math.max(14, Math.min(W - 14, p.x + mx * step));
     p.y = Math.max(34, Math.min(H - 26, p.y + my * step));

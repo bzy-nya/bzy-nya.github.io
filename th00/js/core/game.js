@@ -134,6 +134,7 @@ export const game = {
 			this.scene.player.x = GAME_CONSTANTS.SCREEN.WIDTH / 2;
 				this.scene.player.y = GAME_CONSTANTS.SCREEN.HEIGHT * 9 / 10;
 				this.scene.player.precisionMode = false;
+        this.scene.player.pilotKeys = null;
         this.scene.player.trail = [];
         this.scene.player.auraPhase = 0;
         this.scene.player.shotCooldown = 0;
@@ -243,11 +244,11 @@ export const game = {
         }
     },
 
-    pauseClick: function(clientX, clientY) {
-        if (!this.campaign?.pauseMenu) return;
+    campaignPointer: function(clientX, clientY, phase) {
         const canvas = this.context.canvas;
         const rect = canvas.getBoundingClientRect();
         this.campaignInput(null, {
+            phase,
             x: (clientX - rect.left - canvas.clientLeft) * canvas.width / canvas.clientWidth,
             y: (clientY - rect.top - canvas.clientTop) * canvas.height / canvas.clientHeight
         });
@@ -267,7 +268,7 @@ export const game = {
             this.campaign.pauseMenu = null;
             TH00_INPUT_STATE.keys.fill(false);
             this.campaign.prev.fill(0);
-            if (this.campaign.run?.phase !== 'over') astralResume();
+            if (this.campaign.run?.phase !== 'over') astralResume(this.campaign);
         } else {
             resumeStageMusic();
         }
@@ -743,6 +744,7 @@ function updatePlayerPosition(mx, my, key_pressed) {
     if(game.settings.autoplay) {
         updatePlayerAI(game);
     } else {
+        game.scene.player.pilotKeys = null;
         const baseSpeed = game.scene.player.precisionMode ? 
             GAME_CONSTANTS.PLAYER.PRECISE_SPEED : 
             GAME_CONSTANTS.PLAYER.NORMAL_SPEED;

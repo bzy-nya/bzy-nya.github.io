@@ -3,11 +3,12 @@
 // read from the cue sheet so stage scripts and danmaku stay locked to music.
 
 import { A } from './assets.js';
+import { measureAccents, musicPulse } from './rhythm.js';
 
 let ctx = null;
 let master = null;
 const buffers = new Map();
-// cur: { id, cue, token, buffer, src, gain, base, startAt, paused, silent, silentStart }
+const accents = new WeakMap();
 let cur = null;
 let volume = 0.62;
 
@@ -35,18 +36,59 @@ export function cueOf(id) {
     return A.cues[id] || { id, bpm: 150, beatsPerBar: 4, offsetSec: 0, sections: [] };
 }
 
-export function preloadTrack(id) {
-    if (buffers.has(id)) return buffers.get(id);
+// [destination bar, album bar]. Crossfade just BEFORE each attack so the
+// downbeat stays sample-aligned. The album and its Music Room loop stay intact.
+export function stageEdit(ac, source, cue) {
+    const rate = source.sampleRate;
+    const bar = rate * 60 / cue.bpm * cue.beatsPerBar;
+    const sample = n => Math.round((n - 1) * bar);
+    const mix = ac.createBuffer(source.numberOfChannels, sample(cue.totalBars + 1), rate);
+    const fade = Math.round(.032 * rate);
+    for (let ch = 0; ch < mix.numberOfChannels; ch++) {
+        const from = source.getChannelData(ch), to = mix.getChannelData(ch);
+        cue.editBars.forEach(([dest, original], i) => {
+            const pos = sample(dest), at = sample(original);
+            const end = sample(cue.editBars[i + 1]?.[0] ?? cue.totalBars + 1);
+            to.set(from.subarray(at, at + end - pos), pos);
+            if (!i) return;
+            for (let j = 1; j <= fade; j++) {
+                const weight = .5 + .5 * Math.cos(Math.PI * j / fade);
+                to[pos - j] += (from[at - j] - to[pos - j]) * weight;
+            }
+        });
+    }
+    return mix;
+}
+
+export function preloadTrack(id, preview = false) {
     const cue = A.cues[id];
+    const key = preview && cue?.editBars ? id + ':album' : id;
+    if (buffers.has(key)) {
+        const hit = buffers.get(key);
+        buffers.delete(key);
+        buffers.set(key, hit);
+        return hit;
+    }
     if (!cue || !cue.file) return Promise.resolve(null);
     const p = fetch(cue.file)
         .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(cue.file))))
-        .then((data) => new Promise((resolve, reject) => audio().decodeAudioData(data, resolve, reject)))
+        .then((data) => buffers.get(key) === p
+            ? new Promise((resolve, reject) => audio().decodeAudioData(data, resolve, reject))
+            : null)
+        .then(buffer => {
+            if (buffer && cue.editBars && !preview) buffer = stageEdit(audio(), buffer, cue);
+            if (buffer && id !== 'title' && key === id) accents.set(buffer, measureAccents(buffer, cue));
+            return buffer;
+        })
         .catch((err) => {
+            if (buffers.get(key) === p) buffers.delete(key);
             console.warn('[astral] music unavailable', id, err);
             return null;
         });
-    buffers.set(id, p);
+    buffers.set(key, p);
+    // Keep the title and two recent tracks (stage + boss). A decoded song
+    // can take over 60 MB, so browsing the album mustn't pin all 13 in RAM.
+    if (buffers.size > 3) buffers.delete([...buffers.keys()].find(key => key !== 'title'));
     return p;
 }
 
@@ -64,7 +106,7 @@ export function section(id, name) {
 
 function wrapPos(t) {
     const cue = cur.cue;
-    if (!cur.buffer || !cue.loopEndSec) return Math.min(t, cur.buffer ? cur.buffer.duration - 0.01 : t);
+    if (cur.preview || !cur.buffer || !cue.loopEndSec) return Math.min(t, cur.buffer ? cur.buffer.duration - 0.01 : t);
     const ls = cue.loopStartSec || 0;
     const le = Math.min(cue.loopEndSec, cur.buffer.duration);
     if (t < le) return t;
@@ -76,7 +118,7 @@ function startSource(fadeIn) {
     const src = ac.createBufferSource();
     src.buffer = cur.buffer;
     const cue = cur.cue;
-    if (cue.loopEndSec && cue.loopEndSec > (cue.loopStartSec || 0)) {
+    if (!cur.preview && cue.loopEndSec && cue.loopEndSec > (cue.loopStartSec || 0)) {
         src.loop = true;
         src.loopStart = cue.loopStartSec || 0;
         src.loopEnd = Math.min(cue.loopEndSec, cur.buffer.duration);
@@ -93,16 +135,17 @@ function startSource(fadeIn) {
     cur.silent = false;
 }
 
-export async function playTrack(id, { fadeIn = 0.04, fromSec = 0 } = {}) {
-    stopTrack(0.3);
+export async function playTrack(id, { fadeIn = 0.04, fromSec = 0, preview = false } = {}) {
+    stopTrack(preview || cur?.preview ? 0.05 : 0.3);
     const token = {};
     cur = {
         id, cue: cueOf(id), token, buffer: null, src: null, gain: null,
-        base: fromSec, startAt: 0, paused: false, silent: true,
+        base: fromSec, startAt: 0, paused: false, silent: true, preview,
         silentStart: performance.now() / 1000
     };
-    const buffer = await preloadTrack(id);
-    if (!cur || cur.token !== token || !buffer) return;
+    const buffer = await preloadTrack(id, preview);
+    if (!cur || cur.token !== token) return;
+    if (!buffer) { cur.failed = true; return; }
     cur.base = time();
     cur.buffer = buffer;
     if (!cur.paused) startSource(fadeIn);
@@ -143,13 +186,37 @@ export function resumeTrack() {
 // Monotonic seconds on the track timeline (loops keep counting forward).
 export function time() {
     if (!cur) return 0;
-    if (cur.paused) return cur.base;
+    // Gameplay keeps its clock even without audio. In the Music Room wait
+    // for the decode so a slow load never skips the introduction.
+    if (cur.paused || (cur.preview && !cur.buffer)) return cur.base;
     if (cur.silent || !cur.src) return cur.base + (performance.now() / 1000 - cur.silentStart);
     return cur.base + Math.max(0, ctx.currentTime - cur.startAt);
 }
 
 export function currentTrackId() {
     return cur ? cur.id : null;
+}
+
+export function dynamics(bp) {
+    return cur ? musicPulse(accents.get(cur.buffer), cur.cue, bp) : null;
+}
+
+export function playback() {
+    if (!cur) return null;
+    const elapsed = time();
+    return {
+        elapsed, position: cur.buffer ? wrapPos(elapsed) : 0, volume, paused: cur.paused,
+        duration: Math.min((cur.preview && cur.cue.albumEndSec) || cur.cue.loopEndSec, cur.buffer?.duration ?? Infinity),
+        loading: !cur.buffer && !cur.failed, failed: !!cur.failed
+    };
+}
+
+export function seekTrack(sec) {
+    if (!cur?.buffer) return;
+    const { paused, duration } = playback();
+    pauseTrack();
+    cur.base = Math.max(0, Math.min(sec, duration - .05));
+    if (!paused) resumeTrack();
 }
 
 // Beats elapsed since bar 1 beat 0 (float).

@@ -5,13 +5,14 @@
 
 import * as THREE from '../../../vendor/three/three.module.js';
 import { Reflector } from '../../../vendor/three/addons/objects/Reflector.js';
-import { shots } from '../engine.js';
+import { shots, poseCamera } from '../engine.js';
 import {
     NOISE, loadTex, makeSky, makeTerrain, makeBillboards, makeMotes, makeMist, makeDecals, makeFarBand,
     ParticlePool, sparkTex, rand
 } from '../lib.js';
 
 // Channel centre meanders through the lake (shared by terrain, plants, pads).
+const channel = z => 34 * Math.sin(z * .0042) + 12 * Math.sin(z * .0113 + 1.7);
 const MEANDER = /* glsl */`
 float meander(float z){ return sin(z*0.0042)*34.0 + sin(z*0.0113 + 1.7)*12.0; }
 float bankH(vec2 p){
@@ -59,14 +60,29 @@ const WATER_SHADER = {
           // grazing angle a single fast glint can fill the whole foreground.
           vec2 p = vec2(vW.x, vW.z - .23*uScroll);
           float e = 0.8;
-          vec3 n = normalize(vec3(wh(p - vec2(e,0.0)) - wh(p + vec2(e,0.0)), 1.6, wh(p - vec2(0.0,e)) - wh(p + vec2(0.0,e))));
+          vec3 n = normalize(vec3(wh(p - vec2(e,0.0)) - wh(p + vec2(e,0.0)), 2.2, wh(p - vec2(0.0,e)) - wh(p + vec2(0.0,e))));
+          // A short impulse sends longer waves ahead of a tighter train.
+          // Refract the reflected scene at each crest. No emissive ring.
+          vec2 lake = vW.xz - vec2(0., uScroll);
+          vec2 px = dFdx(lake), py = dFdy(lake);
+          float slope = 0.;
           for (int i = 0; i < 8; i++) {
             vec4 r = uRipples[i];
             float age = uTime - r.z;
-            if (age < 0.0 || age > 4.0) continue;
-            vec2 dv = vec2(vW.x, vW.z-uScroll) - r.xy; float d = length(dv) + 0.001;
-            float ring = sin(d*.55 - age*7.) * smoothstep(0.,.12,age) * exp(-age*1.1) * exp(-abs(d - age*16.)*.12) * r.w;
-            n.xz += (dv/d) * ring * 0.35;
+            if (age <= 0. || age > 1.8) continue;
+            vec2 dv = lake - r.xy;
+            float d = length(dv);
+            float front = d - age * 17.;
+            if (front > 5. || front < -14.) continue;
+            vec2 axis = dv / max(.3,d);
+            float band = max(abs(dot(axis,px)), abs(dot(axis,py)));
+            float phase = front * (.98 - .036 * front);
+            float packet = smoothstep(-14., -2., front) * (1. - smoothstep(.5, 5., front));
+            float damping = smoothstep(0., .09, age) * exp(-age*1.5) * (1. - smoothstep(1.,1.8,age));
+            float aa = 1. - smoothstep(.65, 2.8, band * (.98 - .072 * front));
+            float ripple = r.w * packet * damping * aa * sin(phase);
+            slope += ripple;
+            n.xz += axis * ripple;
           }
           // A distant water pixel covers several wave crests. Suppress the
           // unresolved normal variation before sampling the reflected sky.
@@ -81,11 +97,15 @@ const WATER_SHADER = {
           vec3 wt = texture2D(uWaterTex, p/70.0 + n.xz*0.03).rgb;
           vec3 base = mix(uTint, wt * 1.2, 0.5) * 0.8;
           vec3 col = mix(base, refl, fres);
+          // A glancing slope reflects a sliver of pale sky. The back
+          // face folds down into the deeper tint of the lake.
+          col = mix(col, vec3(.32,.43,.58), clamp(slope*1.35,0.,.20));
+          col = mix(col, uTint*.42, clamp(-slope*3.,0.,.42));
           vec3 L = normalize(uMoonDir); vec3 Hh = normalize(L + V);
           float nh = max(dot(n, Hh), 0.0);
           float dist = length(cameraPosition - vW);
           float glint = detail * smoothstep(12.,56.,dist);
-          col += uMoonColor * (pow(nh, 340.)*1.25*glint + pow(nh, 90.)*.13) * uMoonAmt;
+          col += uMoonColor * (pow(nh, 340.)*.61*glint + pow(nh, 90.)*.07) * uMoonAmt;
           float sp = smoothstep(0.86, 1.0, snoise(vec3(p*0.32, uTime*1.4)));
           col += vec3(.75,.88,1.) * sp * (.08 + uPulse*.26) * detail * (1.-smoothstep(60.,480.,dist));
           gl_FragColor = vec4(col, 1.0);
@@ -96,6 +116,29 @@ const WATER_SHADER = {
 
 export default {
     id: 1,
+    origin({ state, D }, side, project) {
+        if (side === 'moon') {
+            // Same camera-centred direction as makeSky, including bank
+            // and sway. Avoid the HUD and fall back to the upper edge.
+            const m = state.sky.material.uniforms.uMoonDir.value;
+            const [x, y, z] = D.cam.eye;
+            const p = project(x + m.x * 700, y + m.y * 700, z + m.z * 700);
+            return p && p.y >= 88 && p.x >= 40 && p.x <= 560 ? p : undefined;
+        }
+        // Project the same scrolling, bobbing pads as makeDecals. A low
+        // camera can put every leaf on one side of the visible channel.
+        let best, cost = Infinity;
+        for (const pad of state.lilies) {
+            const z = 120 - THREE.MathUtils.euclideanModulo(120 - pad.z - D.z, 900);
+            const x = pad.x + channel(z - D.z);
+            const h = .5 + .25 * Math.sin(D.f / 50 + pad.x * .1 + pad.z * .07);
+            const p = project(x, h, z, -.44);
+            if (!p || p.y < 392 || (side && side * (p.x - 300) < 15)) continue;
+            const d = Math.hypot(p.y - 488, p.x - 300 - side * 115);
+            if (d < cost) { cost = d; best = { ...p, wx: x, wz: z - D.z }; }
+        }
+        return cost < 120 ? best : undefined;
+    },
     shots: shots({
         eye: [0, 70, 60], target: [0, 6, -190],
         fog: { near: 160, far: 1100, color: [0.15, 0.2, 0.31] },
@@ -120,7 +163,7 @@ export default {
         U.uMoonColor.value.setRGB(0.78, 0.86, 1.0);
         U.uAmbient.value.setRGB(0.16, 0.2, 0.32);
         const r = rand(11);
-        const st = {};
+        const st = { impacts: [], lens: new THREE.PerspectiveCamera(), ray: new THREE.Vector3() };
 
         st.sky = makeSky(U, { tex: loadTex('s1_sky', { repeat: true }), top: 0x040818, horizon: 0x324566, texV: [-0.02, 0.55], moon: 1, moonSize: 0.026, halo: 0.28, stars: 1 });
         scene.add(st.sky);
@@ -176,6 +219,7 @@ export default {
 
         // Lily pads + glowing flowers
         const pads = Array.from({ length: 70 }, () => ({ x: (r() - 0.5) * 90, z: -r() * 900, s: 8 + r() * 10, rot: r() * 6.28 }));
+        st.lilies = pads;
         st.pads = makeDecals(U, { tex: loadTex('s1_lily', { repeat: false }), items: pads, y: 0.5, period: 900, near: 120, bob: 0.25, defs: MEANDER, place: 'b.x += meander(sp.y);', tint: 0xc8d8e0 });
         scene.add(st.pads);
         st.blooms = makeMotes(U, { count: 50, area: [80, 1, 900], center: [0, 1.4, -330], period: 900, near: 120, size: 7, colors: [0xbfe4ff, 0xe8d4ff, 0xfff2c8], drift: [0.4, 0.3, 0.4], twinkle: 0.6, defs: MEANDER, place: 'p.x += meander(sp.y);' });
@@ -200,6 +244,7 @@ export default {
     onSection(st, D) {
         if (D.f !== 1) return;
         st.rise.list.length = 0;
+        st.impacts.length = 0;
         st.ripple = 0;
         for (const r of st.water.material.uniforms.uRipples.value) r.set(0, 0, -100, 0);
     },
@@ -210,23 +255,70 @@ export default {
         // run through the reed cards on the inside of a bend.
         const follow = 1 - THREE.MathUtils.smoothstep(D.cur.eye[1], 40, 78);
         const z = D.cam.eye[2] - D.z;
-        const channel = s => 34 * Math.sin(s * .0042) + 12 * Math.sin(s * .0113 + 1.7);
         D.cam.eye[0] += (channel(z) - D.cur.eye[0]) * follow;
         D.cam.target[0] += (channel(z - 176) - D.cur.target[0]) * follow;
+        // Lean out over the right bank as the red escorts pass. The
+        // nearer trees slip left of the moon for the soloist's pickup.
+        if (D.sec === 'climax') {
+            const bar = D.sectionBar;
+            const turn = THREE.MathUtils.smoothstep(bar, 4, 8) * (1 - THREE.MathUtils.smoothstep(bar, 10, 14));
+            D.cam.eye[0] += 17 * turn;
+            D.cam.eye[1] += 10 * turn;
+            D.cam.target[0] += 4 * turn;
+            D.cam.target[1] += 7 * turn;
+        }
+        // Resolve the contact after the camera has followed the channel.
+        // The wake then belongs to the water and scrolls past the camera.
+        if (st.impacts.length) {
+            const { lens, ray } = st;
+            poseCamera(lens, D.cam);
+            const unit = Math.tan(D.cam.fov / 2) / 400;
+            for (const { name, x, y, side, landing, wx, wz } of st.impacts) {
+                if (wx == null || wz == null) {
+                    ray.set((x - 300) * unit, (400 - y) * unit, -1).applyQuaternion(lens.quaternion);
+                    if (ray.y >= -.01) continue;
+                    ray.multiplyScalar(-lens.position.y / ray.y).add(lens.position);
+                } else {
+                    // Above water, even half a unit of parallax can move
+                    // the footprint several metres away from the pad.
+                    ray.set(wx, 0, wz + D.z);
+                }
+                const zs = ray.z - D.z;
+                if (Math.abs(ray.x - channel(zs)) > 51) continue;
+                if (name === 'rise') riseStar(st, D, ray.x, ray.z);
+                st.water.material.uniforms.uRipples.value[st.ripple++ % 8].set(ray.x, zs, D.f / 60, landing ? .074 : .17);
+                // Lift a few droplets from the pad. They travel with the
+                // water and fall back under gravity within half a second.
+                if (!landing) for (let i = -2; i <= 2; i++) {
+                    st.rise.add({ start: D.f, xs: ray.x, zs, drift: 4 * i + 2 * side,
+                        height: 6 - 1.6 * Math.abs(i), size: 1.25, r: .52, g: .74, b: .88 });
+                }
+            }
+            st.impacts.length = 0;
+        }
         st.water.material.uniforms.uReflect.value = p.reflect;
         st.water.material.uniforms.uMoonAmt.value = p.moon;
         st.flies.material.uniforms.uAmount.value = p.flies;
         st.mist1.material.uniforms.uOpacity.value = 0.06 + 0.22 * p.mist;
         st.mist2.material.uniforms.uOpacity.value = 0.16 * p.mist;
         st.mist3.material.uniforms.uOpacity.value = Math.max(0, p.mist - 0.7) * 0.8;
-        st.blooms.material.uniforms.uOpacity.value = 0.5 + D.pulse * 0.8;
+        st.blooms.material.uniforms.uOpacity.value = .36 + D.pulse * .18;
         const z0 = D.z;
         st.rise.update((s) => {
+            if (s.start !== undefined) {
+                const t = (D.f - s.start) / 30;
+                if (t >= 1) return false;
+                s.z = s.zs + z0;
+                s.x = s.xs + s.drift * t;
+                s.y = .6 + 4 * s.height * t * (1 - t);
+                s.a = .56 * Math.sin(Math.PI * t);
+                return true;
+            }
             s.vy = Math.min(s.vy + 0.01, 1.5);
             s.y += s.vy;
             s.z = s.zs + (z0 - s.z0);
             s.x = s.xs + Math.sin(D.f * 0.03 + s.ph) * 3;
-            s.a = Math.min(1, (s.y - 0.5) / 5, (300 - s.y) / 140, (120 - s.z) / 45)
+            s.a = .48 * Math.min(1, (s.y - 0.5) / 5, (300 - s.y) / 140, (120 - s.z) / 45)
                 * (0.76 + 0.24 * Math.sin(D.f * 0.085 + s.ph));
             return s.y < 300 && s.z < 120;
         });
@@ -234,22 +326,19 @@ export default {
 
     onBeat(st, D, beat, down) {
         const p = D.cur.p;
-        if (p.rise > 0.3) for (let i = 0; i < (down ? 22 : 8) * p.rise; i++) riseStar(st, D);
-        if (down) {
-            const rr = st.water.material.uniforms.uRipples.value[st.ripple++ % 8];
-            rr.set((Math.random() - 0.5) * 70, -80 - Math.random() * 160 - D.z, D.f / 60, 1);
-        }
+        if (p.rise > 0.3) for (let i = 0; i < (down ? 10 : 4) * p.rise; i++) riseStar(st, D);
     },
 
     onEvent(st, D, e) {
-        if (e.name === 'rise') for (let i = 0; i < (e.n || 24); i++) riseStar(st, D, e.x);
+        if (e.name === 'surface' || e.name === 'rise' && e.landing) st.impacts.push(e);
+        else if (e.name === 'rise') for (let i = 0; i < e.n; i++) riseStar(st, D, e.x);
     }
 };
 
 const PAL = [[0.8, 0.92, 1], [1, 0.94, 0.72], [0.78, 0.84, 1], [1, 1, 1]];
-function riseStar(st, D, xHint) {
+function riseStar(st, D, xHint, depth) {
     const c = PAL[(Math.random() * PAL.length) | 0];
-    const x = (xHint ?? 0) + (Math.random() - 0.5) * (xHint != null ? 60 : 130);
-    const z = -30 - Math.random() * 320;
-    st.rise.add({ xs: x, x, y: 0.5, zs: z, z, z0: D.z, vy: 0.2 + Math.random() * 0.6, size: 3 + Math.random() * 5, ph: Math.random() * 6, r: c[0] * 1.6, g: c[1] * 1.6, b: c[2] * 1.6, a: 1 });
+    const z = depth ?? -30 - Math.random() * 320;
+    const x = depth != null ? xHint : (xHint ?? channel(z - D.z)) + (Math.random() - 0.5) * (xHint != null ? 60 : 86);
+    st.rise.add({ xs: x, x, y: 0.5, zs: z, z, z0: D.z, vy: 0.2 + Math.random() * 0.6, size: 1.5 + Math.random() * 2.7, ph: Math.random() * 6, r: c[0], g: c[1], b: c[2], a: 1 });
 }

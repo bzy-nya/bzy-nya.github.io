@@ -12,12 +12,12 @@ export const CAST = {
 };
 
 export const STAGE_INFO = {
-    1: { label: 'Stage 1', title: '雾之湖・逆星之夜', sub: 'Stars beneath the Misty Lake', stage: 'stage1', boss: 'boss1', bossId: 'ruri' },
-    2: { label: 'Stage 2', title: '魔法森林的七色天窗', sub: 'Prism Canopy over the Forest of Magic', stage: 'stage2', boss: 'boss2', bossId: 'ruriko' },
-    3: { label: 'Stage 3', title: '观星之塔', sub: 'The Tower that Counts the Stars', stage: 'stage3', boss: 'boss3', bossId: 'souma' },
-    4: { label: 'Stage 4', title: '云海之上的鹊桥', sub: 'A Magpie Bridge above the Sea of Clouds', stage: 'stage4', boss: 'boss4', bossId: 'akane' },
-    5: { label: 'Stage 5', title: '星界・日蚀回廊', sub: 'Corridor of the Black Sun', stage: 'stage5', boss: 'boss5', bossId: 'yura' },
-    6: { label: 'Final Stage', title: '天球星殿', sub: 'Palace of the Celestial Sphere', stage: 'stage6', boss: 'boss6', bossId: 'sorane' }
+    1: { label: 'Stage I', title: '雾之湖・逆星之夜', sub: 'Stars beneath the Misty Lake', stage: 'stage1', boss: 'boss1', bossId: 'ruri' },
+    2: { label: 'Stage II', title: '魔法森林的七色天窗', sub: 'Prism Canopy over the Forest of Magic', stage: 'stage2', boss: 'boss2', bossId: 'ruriko' },
+    3: { label: 'Stage III', title: '观星之塔', sub: 'The Tower that Counts the Stars', stage: 'stage3', boss: 'boss3', bossId: 'souma' },
+    4: { label: 'Stage IV', title: '云海之上的鹊桥', sub: 'A Magpie Bridge above the Sea of Clouds', stage: 'stage4', boss: 'boss4', bossId: 'akane' },
+    5: { label: 'Stage V', title: '星界・日蚀回廊', sub: 'Corridor of the Black Sun', stage: 'stage5', boss: 'boss5', bossId: 'yura' },
+    6: { label: 'Stage VI', title: '天球星殿', sub: 'Palace of the Celestial Sphere', stage: 'stage6', boss: 'boss6', bossId: 'sorane' }
 };
 
 // line: { who, text, mood? ('normal' | 'happy' | 'upset'), enter? }

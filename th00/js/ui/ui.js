@@ -9,22 +9,18 @@ import {
     setGameCallbacks
 } from '../core/game.js';
 import { playSound } from './audio.js';
+import { createControlGuide } from './controlGuide.js';
 
-let canvas_dom, game_container_dom, scr, grz_dom, fps_dom, info_dom, control_hint_dom;
+let canvas_dom, game_container_dom, scr, grz_dom, fps_dom, info_dom, updateGuide, devices, padButton;
+let mouseButtons = 0;
 let isStartingGame = false;
-const modeControls = '#other-modes summary, .mode';
+const modeControls = '#other-modes summary, .controls-container button';
 let loadFailed = false;
 let gamepadWarning = '';
 let lastInfo;
 let previousGamepadButtons = {
     shoot: false,
     pause: false
-};
-
-const CONTROL_HINTS = {
-    keyboard: '键盘：Z 开始 / 射击 / 继续，方向键或 WASD 移动，Shift 精准移动，Esc 暂停。',
-    mouse: '鼠标：移动鼠标控制位置，按住左键开始 / 射击 / 继续，Esc 暂停。',
-    gamepad: '手柄：A / 按钮 0 开始 / 射击 / 继续，左摇杆移动，L2 精准移动，Start 暂停。'
 };
 
 // Initialize UI
@@ -39,7 +35,9 @@ export function initUI() {
     fps_dom = document.getElementById("fps");
     info_dom = document.getElementById("info");
     lastInfo = info_dom.textContent;
-    control_hint_dom = document.getElementById("control_hint");
+    devices = document.querySelector('.segmented');
+    padButton = document.getElementById('input_gamepad');
+    updateGuide = createControlGuide(document.getElementById('control_hint'));
     set_mode(TH00_DEFAULT_MODE);
     setupEventListeners();
     pollGamepadControls();
@@ -60,21 +58,26 @@ function setupEventListeners() {
     
     // Mouse events
     canvas_dom.addEventListener("mousemove", handleMouseMove);
-    canvas_dom.addEventListener("mouseleave", clearCoopPointer);
+    canvas_dom.addEventListener("mouseleave", clearPointer);
     game_container_dom.addEventListener("mousedown", handleMouseDown);
+    window.addEventListener("mousemove", e => {
+        if (game.campaign?.room?.drag) game.campaignPointer(e.clientX, e.clientY, 'move');
+    });
     window.addEventListener("mouseup", handleMouseUp);
     window.addEventListener("blur", clearActiveInput);
     document.addEventListener("visibilitychange", () => {
         // WebAudio can keep running while the browser suspends animation.
         if (document.hidden && game.campaign && game.state.isRunning) {
             game.pause();
+        } else if (!document.hidden && game.campaign?.state === 'music' && game.state.isPaused) {
+            game.resume();
         }
     });
     game_container_dom.addEventListener("contextmenu", (e) => e.preventDefault());
     
     // Gamepad events
-    window.addEventListener("gamepadconnected", handleGamepadConnected);
-    window.addEventListener("gamepaddisconnected", handleGamepadDisconnected);
+    window.addEventListener("gamepadconnected", refreshGamepad);
+    window.addEventListener("gamepaddisconnected", refreshGamepad);
 }
 
 // Keyboard event handlers
@@ -155,19 +158,21 @@ function handleGameControls(e) {
     if (e.keyCode === 27 && game.state.isRunning) game.pause();
 }
 
-// The co-op pilot owns her pointer independently of the arcade input mode.
-function coopPilot() {
+// Co-op always assigns the mouse to 2P, regardless of the solo device.
+function pointerPilot() {
     const campaign = game.campaign;
     const run = campaign?.run;
-    if (!game.state.isRunning || campaign?.state !== 'play' || !run?.team.coop ||
+    if (!game.state.isRunning || campaign?.state !== 'play' ||
         run.preparing || run.dialogue || game.settings.autoplay ||
         (run.phase !== 'stage' && run.phase !== 'boss')) return null;
-    return run.players[1];
+    if (run.team.coop) return run.players[1];
+    return game.settings.inputMode === 'mouse' ? run.players[0] : null;
 }
 
-function clearCoopPointer() {
-    const p = game.campaign?.run?.players[1];
-    if (p) p.pointer = null;
+function clearPointer() {
+    mouseButtons = 0;
+    const players = game.campaign?.run?.players;
+    if (players) for (const p of players) p.pointer = null;
 }
 
 function updateMousePosition(e, pilot) {
@@ -193,24 +198,35 @@ function updateMousePosition(e, pilot) {
 // Mouse event handler
 function handleMouseMove(e) {
     if (game.campaign?.pauseMenu) return;
-    const pilot = coopPilot();
+    const pilot = pointerPilot();
     if (pilot || game.settings.inputMode === "mouse") updateMousePosition(e, pilot);
 }
 
+function inCampaignMenu(R) {
+    return R && (R.pauseMenu || R.state !== 'play' || R.run.phase === 'over' || R.run.phase === 'ending');
+}
+
 function handleMouseDown(e) {
-    if (game.campaign?.pauseMenu) {
+    mouseButtons = e.buttons;
+    if (inCampaignMenu(game.campaign)) {
         e.preventDefault();
-        if (e.button === 0) game.pauseClick(e.clientX, e.clientY);
+        if (e.button === 0) game.campaignPointer(e.clientX, e.clientY, 'down');
         return;
     }
 
-    const pilot = coopPilot();
+    const pilot = pointerPilot();
     if (pilot) {
         e.preventDefault();
         const pointer = updateMousePosition(e, pilot);
-        if (e.button === 0) pointer.focus = true;
+        if (e.button === 0) {
+            if (pilot.coop) pointer.focus = true;
+            else pointer.shoot = true;
+        }
         if (e.button === 1) pointer.bomb = true;
-        if (e.button === 2) pointer.special = true;
+        if (e.button === 2) {
+            pointer.special = true;
+            if (!pilot.coop) pointer.specialTap = true;
+        }
         return;
     }
 
@@ -230,14 +246,18 @@ function handleMouseDown(e) {
 }
 
 function handleMouseUp(e) {
+    mouseButtons &= e.buttons;
+    const pilot = pointerPilot();
+    if (e.button === 2 && pilot?.pointer && !pilot.coop) pilot.pointer.special = false;
     if (e.button !== 0) return;
-    const pointer = game.campaign?.run?.players[1]?.pointer;
-    if (pointer) pointer.focus = false;
+    if (game.campaign?.room?.drag) game.campaignPointer(e.clientX, e.clientY, 'up');
+    if (pilot?.pointer) pilot.pointer.focus = pilot.pointer.shoot = false;
     TH00_INPUT_STATE.mouseDown = false;
 }
 
 function clearActiveInput() {
-    clearCoopPointer();
+    if (game.campaign?.room) game.campaign.room.drag = null;
+    clearPointer();
     TH00_INPUT_STATE.mouseDown = false;
     TH00_INPUT_STATE.keys.fill(false);
     game.scene.player.precisionMode = false;
@@ -245,32 +265,32 @@ function clearActiveInput() {
     previousGamepadButtons.pause = false;
 }
 
-// Gamepad event handlers
-function handleGamepadConnected() {
-    gamepadWarning = '';
-}
-
-function handleGamepadDisconnected() {
-    if (game.settings.inputMode === 'gamepad' && !getActiveGamepad()) {
-        gamepadWarning = '手柄已断开，请重新连接或切换操作方式。';
+// Gamepad discovery is independent of the selected device. A browser may
+// expose an empty list until the user presses a button, or deny access.
+function get_gamepad() {
+    try {
+        return navigator.getGamepads?.() || navigator.webkitGetGamepads?.() || [];
+    } catch {
+        return [];
     }
 }
 
-// Gamepad utilities
-function get_gamepad() {
-    // Use standard API first, fallback to WebKit if needed
-    const gamepads = navigator.getGamepads 
-        ? navigator.getGamepads() 
-        : (navigator.webkitGetGamepads 
-            ? navigator.webkitGetGamepads() 
-            : []);
-    
-    // Return the array of gamepads or an empty array if none available
-    return gamepads || [];
+function getActiveGamepad() {
+    return Array.from(get_gamepad()).find(pad => pad && pad.connected !== false) || null;
 }
 
-function getActiveGamepad() {
-    return Array.from(get_gamepad()).find((pad) => pad && pad.connected !== false) || null;
+function refreshGamepad() {
+    const pad = getActiveGamepad();
+    if (padButton.disabled !== !pad) {
+        padButton.disabled = !pad;
+        padButton.title = pad ? '' : '连接手柄并按任意键启用';
+    }
+    if (pad) gamepadWarning = '';
+    else if (game.settings.inputMode === 'gamepad') {
+        setInputMode('keyboard', 'default');
+        gamepadWarning = '手柄已断开，已切换到键盘。';
+    }
+    return pad;
 }
 
 function isGamepadButtonPressed(gamepad, index) {
@@ -278,13 +298,17 @@ function isGamepadButtonPressed(gamepad, index) {
 }
 
 function pollGamepadControls() {
-    syncGameUI();
-    const gamepad = game.settings.inputMode === "gamepad" ? getActiveGamepad() : null;
+    const pad = refreshGamepad();
+    const gamepad = game.settings.inputMode === 'gamepad' ? pad : null;
+    if (game.campaign) game.campaign.gamepad = gamepad;
+    syncGameUI(gamepad);
     const shootPressed = isGamepadButtonPressed(gamepad, 0);
     const pausePressed = isGamepadButtonPressed(gamepad, 9);
+    const menu = inCampaignMenu(game.campaign);
 
     if (shootPressed && !previousGamepadButtons.shoot) {
-        if (game.campaign?.pauseMenu) game.campaignInput(90);
+        if (menu) game.campaignInput(90);
+        else if (game.campaign?.run?.dialogue) clickAdvanceCampaignDialogue();
         else startOrResumeGame();
     }
 
@@ -292,13 +316,13 @@ function pollGamepadControls() {
         if (game.campaign) game.campaignInput(27);
         else if (game.state.isRunning) game.pause();
     }
-    if (game.campaign?.pauseMenu && gamepad) {
-        const arrow = [12, 13, 14, 15, 1].find(i => isGamepadButtonPressed(gamepad, i));
+    if (menu && gamepad) {
+        const arrow = [12, 13, 14, 15, 1, 2].find(i => isGamepadButtonPressed(gamepad, i));
         if (arrow && arrow !== previousGamepadButtons.arrow) {
-            game.campaignInput(({12: 38, 13: 40, 14: 37, 15: 39, 1: 88})[arrow]);
+            game.campaignInput(({12: 38, 13: 40, 14: 37, 15: 39, 1: 88, 2: 32})[arrow]);
         }
         previousGamepadButtons.arrow = arrow;
-    }
+    } else previousGamepadButtons.arrow = null;
 
     previousGamepadButtons.shoot = shootPressed;
     previousGamepadButtons.pause = pausePressed;
@@ -316,14 +340,27 @@ function setExclusiveMode(settingName, buttonId, value, excludedSettingName, exc
     if (excludedSettingName && value && game.settings[excludedSettingName]) {
         game.settings[excludedSettingName] = false;
         document.getElementById(excludedButtonId).classList.remove('active');
+        document.getElementById(excludedButtonId).setAttribute('aria-pressed', 'false');
     }
 
+    if (value) {
+        clearPointer();
+        game.scene.player.pilotKeys = null;
+        for (const p of game.campaign?.run?.players ?? []) p.pilotKeys = null;
+    }
+    game.scene.player.precisionMode = !!TH00_INPUT_STATE.keys[16];
     game.settings[settingName] = value;
     document.getElementById(buttonId).classList.toggle('active', value);
+    document.getElementById(buttonId).setAttribute('aria-pressed', String(value));
 }
 
-let coopHint = false;
-function syncGameUI() {
+let deviceLayout = '';
+function isCoop() {
+    const R = game.campaign;
+    return !!(R?.run?.team.coop || R?.previewCoop);
+}
+
+function syncGameUI(gamepad) {
     // Keep routine events out of the live region, including pause and menu changes.
     const info = loadFailed || game.campaign?.error
         ? '资源加载失败，请刷新后重试。'
@@ -332,25 +369,23 @@ function syncGameUI() {
         info_dom.textContent = info;
         lastInfo = info;
     }
-    const coop = !!game.campaign?.run?.team.coop;
-    if (coop !== coopHint) updateControlHint();
-    const pilot = coopPilot();
-    if (coop && !pilot) clearCoopPointer();
-    const hide = isCampaignMode() ? !!pilot?.pointer : game.settings.inputMode === 'mouse';
+    const coop = isCoop();
+    const layout = coop ? 'coop' : game.settings.inputMode;
+    if (deviceLayout !== layout) {
+        devices.classList.toggle('coop', coop);
+        for (const button of devices.children) {
+            const active = coop ? button !== padButton : button.id === 'input_' + layout;
+            button.classList.toggle('active', active);
+            button.setAttribute('aria-pressed', String(active));
+        }
+        deviceLayout = layout;
+    }
+    const pilot = pointerPilot();
+    if (!pilot && game.campaign?.run?.players.some(p => p.pointer)) clearPointer();
+    const hide = isCampaignMode() ? !!pilot?.pointer : game.settings.inputMode === 'mouse' && !game.settings.autoplay;
     const cursor = hide ? 'none' : 'default';
     if (canvas_dom.style.cursor !== cursor) canvas_dom.style.cursor = cursor;
-}
-
-function updateControlHint() {
-    if (!control_hint_dom) return;
-    coopHint = !!game.campaign?.run?.team.coop;
-    if (isCampaignMode()) {
-        control_hint_dom.innerHTML = coopHint
-            ? '双人同屏 · 双方自动射击<br>1P 琪露诺　方向键或 WASD 移动，Q 或 Shift 低速，E 符卡，R 蓄力冻结。<br>2P 大妖精　鼠标移动，按住左键低速，右键瞬移，中键或空格施放符卡。<br>Esc 打开暂停菜单。'
-            : 'Z 开始、确定或射击，方向键或 WASD 移动，Shift 低速并切换组合角色，X 符卡，C 特技，Ctrl 快进对话。双人同屏时 2P 使用鼠标。Esc 返回上一级或打开暂停菜单。';
-        return;
-    }
-    control_hint_dom.innerHTML = CONTROL_HINTS[game.settings.inputMode] || CONTROL_HINTS.keyboard;
+    updateGuide(game, isCampaignMode(), coop, TH00_INPUT_STATE, gamepad, mouseButtons);
 }
 
 // Game mode and settings functions
@@ -364,7 +399,6 @@ function set_mode(modeNumber) {
     otherModes.open = !isCampaignMode();
     document.getElementById('selected-mode').textContent = isCampaignMode()
         ? '' : document.getElementById(`mode${modeNumber}`).textContent.trim();
-    updateControlHint();
 }
 
 function set_observe() {
@@ -378,10 +412,11 @@ function set_autoplay() {
 function setInputMode(modeName, cursor) {
     gamepadWarning = '';
     game.settings.inputMode = modeName;
+    if (game.campaign && modeName !== 'gamepad') game.campaign.gamepad = null;
     canvas_dom.style.cursor = cursor;
     TH00_INPUT_STATE.mouseDown = false;
-    setActiveButton('.input', `input_${modeName}`);
-    updateControlHint();
+    game.scene.player.precisionMode = !!TH00_INPUT_STATE.keys[16];
+    if (!isCoop()) clearPointer();
 }
 
 function set_keyboard() { setInputMode('keyboard', 'default'); }
@@ -499,6 +534,8 @@ function formatTime(seconds) {
 
 // Game update callback handler
 function onGameStatUpdate(fps, graze) {
+    // Paint the final AI decision in the same frame as the player sprite.
+    if (game.settings.autoplay) updateGuide(game, isCampaignMode(), isCoop(), TH00_INPUT_STATE, null, 0);
     // Update graze counter every frame
     grz_dom.innerHTML = `Graze: ${graze}`;
     

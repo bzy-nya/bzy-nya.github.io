@@ -2,20 +2,21 @@
 // from the captured frame, without stepping either the scene or the game.
 import { W, H } from './bullets.js';
 import { sfx } from './sfx.js';
+import { HAN } from './typography.js';
 
-const SERIF = '"Noto Serif SC","Songti SC",STSong,serif';
 const GOLD = '#f6d69d';
 const PALE = '#f1f5ff';
-const entries = [
-    ['resume', '继续游戏', 'Resume'],
-    ['retry', '重新开始', 'Retry'],
-    ['title', '返回标题', 'Title'],
-    ['exit', '退出游戏', 'Exit']
-];
-const prompts = {
-    retry: '重新开始', title: '返回标题', exit: '退出到弹幕模式选择'
-};
-const top = 342, step = 53;
+function pauseEntries(run) {
+    const retry = run.card ? '重试本卡' : run.practice ? '重试本关' : '重新开始';
+    const entries = [
+        ['resume', '继续游戏', 'Resume'],
+        ['retry', retry, 'Retry', run.card || run.practice ? retry : '从第一面重新开始']
+    ];
+    if (run.card) entries.push(['cards', '返回符卡列表', 'Cards']);
+    entries.push(['title', '返回标题', 'Title'], ['exit', '退出游戏', 'Exit', '退出到弹幕模式选择']);
+    return entries;
+}
+
 const text = (g, value, x, y, font, color, align = 'center') => {
     g.font = font;
     g.textAlign = align;
@@ -81,28 +82,32 @@ export function openPause(R, difficulty) {
     canopy(g);
     const run = R.run;
     text(g, 'P A U S E', 300, 196, 'italic 18px Georgia,serif', GOLD);
-    text(g, '游戏暂停', 300, 246, '700 36px ' + SERIF, PALE);
-    text(g, run.info.title + '　·　' + difficulty + (run.practice ? '　练习' : ''), 300, 279, '16px ' + SERIF, '#c6d5f3');
+    text(g, '游戏暂停', 300, 246, '700 36px ' + HAN, PALE);
+    const title = run.card ? run.card.phase.name : run.info.title;
+    text(g, title + '　·　' + difficulty + (run.practice ? '　练习' : ''), 300, 279, '16px ' + HAN, '#c6d5f3');
     rule(g, 301);
     rule(g, 546);
-    R.pauseMenu = { cursor: 0, confirm: null, yes: false, still };
+    R.pauseMenu = {
+        cursor: 0, confirm: null, yes: false, still,
+        entries: pauseEntries(run), top: run.card ? 328 : 342, step: run.card ? 47 : 53
+    };
     paint(R);
 }
 
 function paint(R) {
     const g = R.game.context;
-    const { cursor, confirm, yes, still } = R.pauseMenu;
+    const { cursor, confirm, yes, still, entries, top, step } = R.pauseMenu;
     g.save();
     g.drawImage(still, 0, 0);
     g.textBaseline = 'middle';
     if (confirm) {
-        const target = confirm === 'retry' ? (R.run.practice ? '重试本关' : '从第一面重新开始') : prompts[confirm];
-        text(g, target + '？', 300, 365, '700 24px ' + SERIF, PALE);
-        text(g, '本次进度将结束', 300, 407, '16px ' + SERIF, '#c1cbea');
+        const [, title, , target = title] = entries[cursor];
+        text(g, target + '？', 300, 365, '700 24px ' + HAN, PALE);
+        text(g, '本次进度将结束', 300, 407, '16px ' + HAN, '#c1cbea');
         for (const [i, s] of ['取消', '确定'].entries()) {
             const x = 225 + i * 150;
             const on = yes === !!i;
-            text(g, s, x, 475, (on ? '700 ' : '') + '22px ' + SERIF, on ? GOLD : '#b4c1e0');
+            text(g, s, x, 475, (on ? '700 ' : '') + '22px ' + HAN, on ? GOLD : '#b4c1e0');
             if (on) star(g, x - 40, 475, 8);
         }
     } else {
@@ -120,19 +125,20 @@ function paint(R) {
                 g.fillStyle = GOLD;
                 star(g, 169, y, 10);
             }
-            text(g, i === 1 && R.run.practice ? '重试本关' : title, 198, y,
-                (on ? '700 24px ' : '21px ') + SERIF, on ? PALE : '#a9b7d3', 'left');
+            text(g, title, 198, y,
+                (on ? '700 24px ' : '21px ') + HAN, on ? PALE : '#a9b7d3', 'left');
             text(g, english, 412, y, 'italic 18px Georgia,serif', on ? GOLD : '#93a4c7', 'right');
         }
     }
     text(g, (confirm ? '← → 选择' : '↑ ↓ 选择') + '　 Z / Enter 确定　 Esc ' + (confirm ? '取消' : '继续'),
-        300, 578, '14px ' + SERIF, '#e1e7fc');
+        300, 578, '14px ' + HAN, '#e1e7fc');
     g.restore();
 }
 
 // Invoked directly by the input events because there is no animation tick.
 export function pauseInput(R, code, point) {
     const m = R.pauseMenu;
+    const { entries, top, step } = m;
     const back = code === 27 || code === 88;
     let ok = code === 90 || code === 13;
     const direction = [37, 38, 65, 87].includes(code) ? -1 : [39, 40, 68, 83].includes(code) ? 1 : 0;

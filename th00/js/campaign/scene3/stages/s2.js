@@ -56,6 +56,7 @@ function pool(scene, U) {
                 varying vec3 vWorld;
                 uniform sampler2D tDiffuse, uFlow;
                 uniform float uTime,uScroll,uPulse;
+                uniform vec2 uEcho;
                 uniform vec4 uDrops[5];
                 void main(){
                     vec2 q=vec2(vWorld.x,vWorld.z-uScroll);
@@ -79,7 +80,8 @@ function pool(scene, U) {
                     vec3 reflection=vec3(texture2D(tDiffuse,coord-offset).r,texture2D(tDiffuse,coord).g,texture2D(tDiffuse,coord+offset).b);
                     vec3 view=normalize(cameraPosition-vWorld);
                     float fresnel=pow(1.-clamp(view.y,0.,1.),2.);
-                    float shoal=abs(q.x-channel(q.y));
+                    float bank=q.x-channel(q.y);
+                    float shoal=abs(bank);
                     float patina=1.-smoothstep(41.,105.,shoal);
                     vec3 bed=mix(vec3(.015,.092,.071),vec3(.006,.026,.057),patina);
                     vec3 c=bed*(.47+3.1*m+1.6*k);
@@ -87,6 +89,12 @@ function pool(scene, U) {
                     float caustic=.5+.5*sin(q.x*.159+q.y*.069+29.*(m+k));
                     c+=vec3(.033,.098,.083)*pow(caustic,4.)*m*8.*(1.-.91*patina);
                     c+=vec3(.12,.28,.28)*rings;
+                    // A broken ribbon of spectral light on each bank. Both
+                    // reflections follow the channel as it curves away.
+                    float echo=mix(uEcho.x,uEcho.y,smoothstep(-18.,18.,bank));
+                    float ray=(shoal-19.)*.036+1.6*(k-m);
+                    float beam=1.-smoothstep(.15,.64,abs(ray-.5));
+                    c+=spectrum(clamp(ray,0.,1.))*beam*echo*(.05+.31*caustic)*smoothstep(42.,135.,-vWorld.z);
                     gl_FragColor=vec4(veil(c,vWorld),1.);
                 }`
         }
@@ -182,6 +190,7 @@ function mirror(scene, U) {
             ${light}
             varying vec2 vP; varying float vPane;
             uniform float uTime, uPulse;
+            uniform vec2 uEcho;
             void main(){
                 float first=9.,second=9.,k=0.;
                 for(int i=0;i<7;i++){
@@ -203,7 +212,8 @@ function mirror(scene, U) {
                 vec3 c=mix(sky+vec3(.004,.064,.108),trees.rgb,trees.a*.69);
                 float arc=vP.x*.7+vP.y*.36+.052*sin(6.*vP.y+uTime*.54+k);
                 float iridescence=sin(arc*6.+.47*uTime+k);
-                c+=spectrum(k/6.)*(.061+.22*gloss+.18*uSplit);
+                float echo=mix(uEcho.x,uEcho.y,smoothstep(-.4,.4,vP.x));
+                c+=spectrum(k/6.)*(.061+.22*gloss+.18*uSplit+.46*echo);
                 c+=spectrum(.47+.42*iridescence)*pow(gloss,3.)*.28;
                 c+=vec3(.61,.91,.97)*pow(gloss,16.)*.31;
                 float r=length(vP);
@@ -242,9 +252,10 @@ function mirror(scene, U) {
             ${light}
             varying vec2 q; varying float band;
             uniform float uPulse;
+            uniform vec2 uEcho;
             void main(){
                 float a=exp(-16.*(q.x-.5)*(q.x-.5))*smoothstep(.0,.18,q.y)*(1.-smoothstep(.44,1.,q.y));
-                gl_FragColor=vec4(spectrum(band),a*(.32+.076*uPulse+.21*uSplit));
+                gl_FragColor=vec4(spectrum(band),a*(.32+.076*uPulse+.21*uSplit+.31*mix(uEcho.x,uEcho.y,band)));
             }`
         }),
         7
@@ -258,8 +269,39 @@ function drop(s, D, x, z, power) {
     s.drops[s.slot++ % s.drops.length].set(x, z - D.z, D.f / 60, power);
 }
 
+function echoLevel(t) {
+    return THREE.MathUtils.smoothstep(t, 0, .2) * (1 - THREE.MathUtils.smoothstep(t, .2, 1));
+}
+
 export default {
     id: 2,
+    origin({ state, U, D }, side, project) {
+        // Follow each pendant's branch socket through the opening canopy.
+        // Only sample at pickup. The mirror keeps moving during the attack.
+        const { smoothstep, euclideanModulo } = THREE.MathUtils;
+        const disc = U.uDisc.value;
+        let best, cost = Infinity;
+        for (const { anchor, offset, x, y, center, mirror } of state.sockets) {
+            const z = 360 - euclideanModulo(360 - anchor - D.z, 1600);
+            const open = U.uOpen.value * smoothstep(y, 54, 196);
+            const gap = disc.y * (1 - smoothstep(Math.abs(z - disc.x), 69, 307)) * smoothstep(y, 45, 160);
+            const px = x * (1 + open * .84 + gap * .65) + channel(z + offset - D.z)
+                + (mirror ? 1.05 * Math.sin(D.f / 60 * 1.26 + anchor) : 0);
+            const py = center + open * (94 + 76 * smoothstep(y, 127, 182)) + 111 * gap;
+            const p = project(px, py, z + offset);
+            if (!p || p.y < 72 || (side && side * (p.x - 300) < 32)) continue;
+            const d = Math.hypot(p.y - 225, p.x - 300 - side * 170) + (mirror ? 0 : 210);
+            if (d < cost) {
+                cost = d;
+                best = { ...p, mirror, socket: { x, y, anchor } };
+            }
+        }
+        if (best || !state.disc.visible) return best;
+        const mirror = state.disc;
+        const rim = new THREE.Vector3(side * .75, 0, 0).multiplyScalar(mirror.scale.x)
+            .applyQuaternion(mirror.quaternion).add(mirror.position);
+        return project(rim.x, rim.y, rim.z);
+    },
     shots: shots(
         {
             eye: [0, 54, 78],
@@ -285,7 +327,8 @@ export default {
             },
             a1: { eye: [12, 51, 92], target: [-12, 54, -185], roll: 0.049 },
             a2: { eye: [-28, 88, 89], target: [22, 57, -185], speed: 1.24, roll: -0.113, p: { light: 1.27 }, fog: { color: [0.071, 0.114, 0.219] } },
-            b: { eye: [12, 25, 76], target: [-7, 72, -197], speed: 1.71, roll: 0.078, fov: 1.18, dur: 173, sway: 1.13, p: { open: 0.17, light: 1.53 } },
+            // Two bars to skim down to the stream as the chorus opens.
+            b: { eye: [12, 23, 76], target: [-7, 65, -197], speed: 2.67, roll: 0.078, fov: 1.2, dur: 189, sway: .86, p: { open: 0.17, light: 1.53 } },
             midboss: {
                 eye: [-8, 83, 92],
                 target: [3, 17, -169],
@@ -299,7 +342,8 @@ export default {
             climax: {
                 eye: [0, 34, 72],
                 target: [0, 80, -235],
-                speed: 1.88,
+                speed: 2.94,
+                dur: 189,
                 sway: 0.97,
                 fov: 1.17,
                 p: { open: 0.54, light: 1.41, mirror: 0.87 },
@@ -325,13 +369,15 @@ export default {
             uMist: { value: new THREE.Vector3() },
             uRange: { value: new THREE.Vector2() },
             uSplit: { value: 0 },
+            uEcho: { value: new THREE.Vector2() },
+            uSockets: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, 0, 0)) },
             uLight: { value: 1 },
             uOpen: { value: 0 },
             uDisc: { value: new THREE.Vector2() },
             uBreak: { value: 0 }
         });
         scene.add(clearing(U));
-        grove(scene, U);
+        const sockets = grove(scene, U);
         const drops = pool(scene, U);
         const disc = mirror(scene, U);
         scene.add(
@@ -349,11 +395,12 @@ export default {
                 life: 8
             })
         );
-        return { drops, disc, slot: 0 };
+        return { drops, disc, sockets, echoes: [], slot: 0 };
     },
     onSection(s, D) {
         if (D.f === 1) {
             s.slot = 0;
+            s.echoes.length = 0;
             for (const p of s.drops) p.z = -10;
         }
     },
@@ -361,6 +408,16 @@ export default {
         if (down) drop(s, D, Math.sin(beat * 3.87) * 47, -105 + 27 * Math.sin(beat * 1.44), 0.97);
     },
     onEvent(s, D, e) {
+        if (e.name === 'castOff') {
+            D.v.pendants ??= [];
+            D.v.pendants.push({ ...e.socket, start: D.bp });
+        }
+
+        if (e.name === 'motif') {
+            s.echoes.push({ beat: D.bp, side: e.side, power: e.strength, delay: e.part === 'entry' ? 1 : .5 });
+            const z = -126 + 13 * (e.index % 4);
+            drop(s, D, channel(z - D.z) + e.side * 34, z, 1.65 * e.strength);
+        }
         if (e.name !== 'prism') return;
         D.v.split = 1;
         D.v.side = (e.x ?? 300) / 300 - 1;
@@ -395,9 +452,29 @@ export default {
         }
         cam.eye[0] += channel(cam.eye[2] - D.z);
         cam.target[0] += channel(cam.target[2] - D.z) * 0.62;
+        const lights = U.uSockets.value;
+        const pendants = D.v.pendants;
+        if (pendants) while (pendants.length && D.bp - pendants[0].start >= 1) pendants.shift();
+        for (let i = 0; i < lights.length; i++) {
+            const p = pendants?.[i];
+            if (p) lights[i].set(p.x, p.y, p.anchor, echoLevel(D.bp - p.start));
+            else lights[i].w = 0;
+        }
+        // The opposite mirror answers a beat later, then half a beat later
+        // during the volleys. Overlaps share a peak instead of adding glare.
+        const echo = U.uEcho.value.set(0, 0);
+        for (let i = s.echoes.length - 1; i >= 0; i--) {
+            const { beat, side, power, delay } = s.echoes[i];
+            const t = D.bp - beat;
+            if (t < 0 || t >= delay + 1) { s.echoes.splice(i, 1); continue; }
+            const direct = power * echoLevel(t);
+            const reflected = .68 * power * echoLevel(t - delay);
+            echo.x = Math.max(echo.x, side > 0 ? reflected : direct);
+            echo.y = Math.max(echo.y, side < 0 ? reflected : direct);
+        }
         D.v.glow = THREE.MathUtils.lerp(D.v.glow ?? 0, D.v.split ?? 0, 0.24);
         D.v.split = (D.v.split ?? 0) * 0.91;
-        U.uSplit.value = D.v.glow;
+        U.uSplit.value = Math.max(D.v.glow, .52 * Math.max(echo.x, echo.y));
         U.uRange.value.set(fog.near, fog.far);
         U.uMist.value.set(...fog.color);
         U.uLight.value = p.light;
@@ -406,7 +483,7 @@ export default {
         s.disc.visible = p.mirror > 0.002;
         s.disc.position.set(17 * Math.sin(0.28 * t), 163 + 54 * open, -471 + 169 * open);
         U.uDisc.value.set(s.disc.position.z, p.mirror);
-        s.disc.rotation.set(-0.054, 0.29 * Math.sin(t * 0.32), 0.041 * Math.sin(t * 0.13));
+        s.disc.rotation.set(-0.054, 0.29 * Math.sin(t * 0.32) + .09 * (echo.y - echo.x), 0.041 * Math.sin(t * 0.13));
         s.disc.scale.setScalar((82 + 13 * open) * Math.max(0.001, p.mirror));
     }
 };

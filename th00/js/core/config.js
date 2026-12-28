@@ -88,11 +88,6 @@ export const GAME_CONSTANTS = {
         MAX_FRAME_CATCH_UP: 3
     },
 
-    AI: {
-        COLLISION_ENERGY: 1e18,
-        ENERGY_FACTOR_LINEAR: 260
-    },
-
     INPUT: {
         GAMEPAD_DEADZONE: 0.2
     }

@@ -4,10 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>touhou00</title>
-    <link rel="stylesheet" href="css/styles.css?v=718a488">
+    <link rel="stylesheet" href="css/styles.css?v=plex-ui1">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;700&family=JetBrains+Mono:wght@500;700&family=Press+Start+2P&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+SC:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Press+Start+2P&display=swap" rel="stylesheet">
 </head>
 <body>
     <div class="top-actions" aria-label="Page actions">
@@ -55,15 +55,15 @@
             <div class="control-section control-input-section">
                 <div class="section-title">操作</div>
                 <div class="button-group segmented">
-                    <button class="input active" id="input_keyboard" onclick="set_keyboard()">键盘</button>
-                    <button class="input" id="input_mouse" onclick="set_mouse()">鼠标</button>
-                    <button class="input" id="input_gamepad" onclick="set_gamepad()">手柄</button>
+                    <button class="input active" id="input_keyboard" onclick="set_keyboard()" aria-pressed="true"><span class="player-slot">1P</span>键盘</button>
+                    <button class="input" id="input_mouse" onclick="set_mouse()" aria-pressed="false"><span class="player-slot">2P</span>鼠标</button>
+                    <button class="input" id="input_gamepad" onclick="set_gamepad()" aria-pressed="false" title="连接手柄并按任意键启用" disabled>手柄</button>
                 </div>
                 <div class="button-group assist-group">
-                    <button id="show_only" onclick="set_observe()">观察模式</button>
-                    <button id="auto_play" onclick="set_autoplay()">自动模式</button>
+                    <button id="show_only" onclick="set_observe()" aria-pressed="false">观察模式</button>
+                    <button id="auto_play" onclick="set_autoplay()" aria-pressed="false">自动模式</button>
                 </div>
-                <div class="control-hint" id="control_hint">方向键选择，Z 确定，Esc 返回或打开暂停菜单。</div>
+                <div class="control-hint" id="control_hint"></div>
             </div>
             
             <div class="control-section">

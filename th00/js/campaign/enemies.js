@@ -3,6 +3,7 @@
 
 import { A, drawFrame } from './assets.js';
 import { W, H, S } from './bullets.js';
+import { traceTakeoff } from './takeoff.js';
 
 const SMALL_ROW = { blue: 320, red: 352, green: 384, yellow: 416 };
 // Each palette has three 48 px rows: idle, turn, fly.
@@ -17,17 +18,18 @@ export function createEnemy(spec) {
     return {
         kind,
         color: spec.color || 'blue',
-        x: x0, y: y0,
-        px: x0, dir: 0, dirTime: 0,
+        x: x0, y: y0, depthScale: spec.depthScale ?? 1,
+        px: x0, vx: 0, vy: 0, dir: 0, dirTime: 0,
         hp: spec.hp ?? base, maxHp: spec.hp ?? base,
         r: kind === 'bigFairy' ? 22 : kind === 'orb' ? 14 : 14,
-        t: 0,
+        t: 0, poseFrame: 0,
         motion: spec.motion || null,
         think: spec.think || null,
         drops: spec.drops || (kind === 'bigFairy' ? { power: 3, point: 3 } : { power: 1, point: 1 }),
         dead: false,
         flash: 0,
         charge: 0,
+        firing: 0,
         invuln: spec.invuln || 0,
         data: {},
         spin: 0,
@@ -100,22 +102,46 @@ export const M = {
 };
 
 export function stepEnemy(e, api) {
+    const oldY = e.y;
     e.t++;
+    if (e.firing > 0) e.firing--;
     if (e.flash > 0) e.flash--;
     if (e.invuln > 0) e.invuln--;
     if (e.motion) e.motion(e, api);
+    traceTakeoff(e, api);
     if (e.think) {
-        const before = api.F.list.length;
+        const { list, cues } = api.F;
+        const before = list.length, guides = cues.length;
         e.think(e, api);
-        if (e.charge > 0) e.charge = api.F.list.length !== before || e.leaving ? 0 : e.charge - 1;
+        // Only a charge in the actor's hands follows it. A prism, shuttle
+        // or other remote emitter keeps its own position and lifetime.
+        for (let i = guides; i < cues.length; i++) {
+            const cue = cues[i];
+            if (!cue.source && cue.x === e.x && cue.y === e.y) cue.source = e;
+        }
+        for (let i = before; i < list.length; i++) {
+            const shot = list[i];
+            if (!shot.source && shot.x === e.x && shot.y === e.y && shot.delay) shot.source = e;
+        }
     }
-    const d = Math.sign(e.x - e.px);
-    if (Math.abs(e.x - e.px) < 0.3) {
-        if (e.dir !== 0) { e.dir = 0; e.dirTime = 0; } else e.dirTime++;
-    } else if (d !== e.dir) { e.dir = d; e.dirTime = 0; } else e.dirTime++;
+    if (e.charge > 0) e.charge = e.leaving ? 0 : e.charge - 1;
+    e.vx = e.x - e.px;
+    e.vy = e.y - oldY;
+    // The escapement catches wings and spinning familiars, while the
+    // music clock and a player's opportunity to clear a charge continue.
+    if (!api.clockHeld) {
+        const d = Math.abs(e.vx) < .3 ? 0 : Math.sign(e.vx);
+        if (d !== e.dir) { e.dir = d; e.dirTime = 0; } else e.dirTime++;
+        e.poseFrame++;
+        e.spin += .12;
+    }
     e.px = e.x;
-    e.spin += 0.12;
     if (e.t > 30 && (e.x < -80 || e.x > W + 80 || e.y < -100 || e.y > H + 60)) e.gone = true;
+}
+
+// Contact, targeting and player fire all switch on at the same depth.
+export function inPlane(e) {
+    return (e.depthScale ?? 1) >= .8;
 }
 
 export function renderEnemy(g, e) {
@@ -123,13 +149,36 @@ export function renderEnemy(g, e) {
     if (!img) return;
     g.save();
     g.imageSmoothingEnabled = false;
+    if (e.depthScale !== 1) {
+        g.translate(e.x, e.y);
+        g.scale(e.depthScale, e.depthScale);
+        g.translate(-e.x, -e.y);
+        g.globalAlpha *= Math.min(1, e.depthScale ** 2 / .64);
+    }
+    if (e.firing > 0) {
+        const u = 1 - e.firing / 9;
+        g.save();
+        g.globalCompositeOperation = 'lighter';
+        g.globalAlpha *= .75 * (1 - u);
+        g.strokeStyle = e.color === 'red' ? '#ffa888' : e.color === 'yellow' ? '#ffe28f' : '#90eeff';
+        g.lineWidth = 2.2 * (1 - u) + .5;
+        g.beginPath();
+        for (let i = 0; i < 8; i++) {
+            const a = i * Math.PI / 4 + e.spin * .18;
+            const r = e.r + u * 23;
+            g.moveTo(e.x + r * Math.cos(a), e.y + r * Math.sin(a));
+            g.lineTo(e.x + (r + 9) * Math.cos(a), e.y + (r + 9) * Math.sin(a));
+        }
+        g.stroke();
+        g.restore();
+    }
     if (e.charge > 0) {
         const r = e.r + 10;
         g.save();
         g.translate(e.x, e.y);
-        g.rotate(e.t * .043);
+        g.rotate(e.poseFrame * .043);
         g.strokeStyle = '#b7ebff';
-        g.globalAlpha = .67 * Math.min(1, e.t / 12, e.charge / 9);
+        g.globalAlpha *= .67 * Math.min(1, e.t / 12, e.charge / 9);
         g.lineWidth = 1.5;
         for (let k = 0; k < 4; k++) {
             g.beginPath();
@@ -152,7 +201,7 @@ export function renderEnemy(g, e) {
     let fw;
     let fh;
     let frame;
-    const tick = Math.floor(e.t / 6);
+    const tick = Math.floor(e.poseFrame / 6);
     if (e.kind === 'bigFairy') {
         fw = 48; fh = 48;
         const row = e.dir === 0 ? 0 : (e.dirTime < 12 ? 1 : 2);
