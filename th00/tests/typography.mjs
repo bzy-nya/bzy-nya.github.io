@@ -6,8 +6,8 @@ import { dialogueLines } from '../js/campaign/typography.js';
 // conservative fallback advance when the local font is unavailable.
 const g = { measureText: s => ({ width: s.length * 22 }) };
 const wrap = text => dialogueLines(g, text, 514);
-for (const stage of Object.values(DIALOGUE)) {
-    for (const { text } of [...stage.pre, ...stage.post]) {
+for (const route of Object.values(DIALOGUE).flatMap(stage => Object.values(stage))) {
+    for (const { text } of [...route.pre, ...route.post]) {
         const lines = wrap(text);
         assert.equal(lines.join(''), text);
         assert.ok(lines.length <= 2, text);

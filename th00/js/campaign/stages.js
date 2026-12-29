@@ -18,6 +18,10 @@ const PI = Math.PI;
 const TAU = PI * 2;
 const DOWN = PI / 2;
 
+export function spellName(phase, difficulty = 1) {
+    return phase?.names?.[difficulty] || phase?.name || '';
+}
+
 // ---------------------------------------------------------------------------
 // helpers
 // ---------------------------------------------------------------------------
@@ -264,14 +268,28 @@ function lakeKeeper(api, reverse = false) {
         }, { start: 4, count: 4 })), reverse ? 'moon' : 'lily');
 }
 
-function starBanks(api) {
+// In the overhead shot the last two notes of each crossing climb out of
+// the channel. The red call opens left to right, the blue reply reverses it.
+function lakeAnswer(a, color) {
+    const red = color === 'red';
+    const think = escort('rice', red ? 'red' : 'cyan', red ? 2.95 : 2.85, false);
+    swoopFile(a, 'lake', 'right', red ? 4 : 2, color, red ? 2 : 1, think);
+    // Keep the original file's rest after its fourth note and both volleys.
+    for (let i = 0; i < 2; i++) {
+        const side = (red ? -1 : 1) * (i ? -1 : 1);
+        a.after(red ? 5 + i : 1 + .5 * i, () => station(a, fairy, color, 'lake',
+            300 + side * (red ? 166 : 148), 244 - 32 * i, 4.5, think, 'lily'));
+    }
+}
+
+function starBanks(api, route = 'shore') {
     for (const sign of [-1, 1]) {
         const x = W / 2 + sign * 153;
         station(api, bigFairy, sign > 0 ? 'red' : 'blue', 'lake', x, 133, 13,
             every(2, (e, a, v) => {
                 lakeArc(e, a, v + (sign > 0 ? 3 : 0));
                 if (v % 2 === 0) fan(a.F, x, e.y, 3 + a.d, a.aim(x, e.y), 0.62, 2.5, 'ball', 'blue');
-            }, { start: 2, count: 5 }), 'shore');
+            }, { start: 2, count: 5 }), route);
     }
 }
 
@@ -337,9 +355,9 @@ const S1 = [
     }],
     ['c', 4, 0, a => phrase(a, 'lake', -1, 1)],
     ['c', 5, 0, a => shoreSweep(a, -1)],
-    ['c', 7, 0, a => swoopFile(a, 'lake', 'right', 6, 'red', 2, escort('rice', 'red', 2.95, false))],
-    ['c', 10, 0, starBanks],
-    ['c', 14, 0, a => swoopFile(a, 'lake', 'right', 4, 'blue', 1, escort('rice', 'cyan', 2.85, false))],
+    ['c', 7, 0, a => lakeAnswer(a, 'red')],
+    ['c', 10, 0, a => starBanks(a, 'lily')],
+    ['c', 14, 0, a => lakeAnswer(a, 'blue')],
     ['c', 15, 0, a => shoreSweep(a, 1)],
     ['climax', 0, 0, a => rippleFile(a, 'left', 'blue', 5)],
     ['climax', 4, 0, a => rippleFile(a, 'right', 'red', 5)],
@@ -369,7 +387,8 @@ export const BOSSES = {
                 }, { start: 2 }), every(4, skimmer, { start: 1 }))
             },
             {
-                kind: 'spell', name: '星符「迷子的流星」', hp: 465, highRankHp: [945, 1070], time: 24, bonus: 300000,
+                kind: 'spell', name: '星符「迷子的流星」',
+                names: ['星符「迷子的流星」', '星符「迷子的流星」', '陨符「迷途星雨」', '陨符「迷途星雨」'], hp: 465, highRankHp: [945, 1070], time: 24, bonus: 300000,
                 init: b => bossMoveTo(b, W / 2, 140, 40),
                 think: every(1, (b, a, v) => {
                     const n = 4 + a.d * 2;
@@ -405,7 +424,8 @@ export const BOSSES = {
                 )
             },
             {
-                kind: 'spell', name: '萤符「拾星提灯」', hp: 1900, time: 40, bonus: 1000000,
+                kind: 'spell', name: '萤符「拾星提灯」',
+                names: ['萤符「拾星提灯」', '萤符「拾星提灯」', '宵灯「揽星入怀」', '宵灯「揽星入怀」'], hp: 1900, time: 40, bonus: 1000000,
                 init: b => bossMoveTo(b, W / 2, 177, 40),
                 think: onBar(1, 8, lanterns)
             },
@@ -437,7 +457,8 @@ export const BOSSES = {
                 )
             },
             {
-                kind: 'spell', name: '逆星「倒悬于湖面的流星雨」', hp: 2300, time: 45, bonus: 1200000,
+                kind: 'spell', name: '逆星「倒悬于湖面的流星雨」',
+                names: ['逆星「倒悬于湖面的流星雨」', '逆星「倒悬于湖面的流星雨」', '逆星「倾湖流星雨」', '逆天「覆水星河」'], hp: 2300, time: 45, bonus: 1200000,
                 init: b => bossMoveTo(b, W / 2, 130, 50),
                 think: all(
                     every(3, (b, a, v) => lakeArc(b, a, v, true), { start: 3 }),
@@ -806,7 +827,8 @@ BOSSES.ruriko = {
                 // Leave four beats for the reflected half of the fan.
                 if (v % 16 < dv(a.d, 8, 9, 8, 8)) foldedSpectrum(b, a, v);
             }, { unit: 'half', start: 4 }), every(4, parhelia, { start: 1 })) },
-        { kind: 'spell', name: '镜符「七色的迷宫」', hp: 675, highRankHp: [1320, 1490], time: 26, bonus: 400000,
+        { kind: 'spell', name: '镜符「七色的迷宫」',
+            names: ['镜符「七色的迷宫」', '镜符「七色的迷宫」', '万镜「七彩迷城」', '万镜「七彩迷城」'], hp: 675, highRankHp: [1320, 1490], time: 26, bonus: 400000,
             init: b => bossMoveTo(b, W / 2, 140, 40),
             think: all(every(2, (b, a, v) => {
                 const n = 3 + a.d;
@@ -837,7 +859,8 @@ BOSSES.ruriko = {
                     fanLines(a.F, b.x, b.y, 3, a.aim(b.x, b.y), 0.61, 1 + a.d, 2.74, 3.77, 'rice', 'white');
                 }, { start: 6 }),
                 every(8, (b, a) => bossWander(b, a, 62, [185, 415, 120, 185]), { start: 10 })) },
-        { kind: 'spell', name: '万华「四十九色的天窗」', hp: 2400, time: 42, bonus: 1400000,
+        { kind: 'spell', name: '万华「四十九色的天窗」',
+            names: ['棱符「七色天窗」', '万华「四十九色的天窗」', '万华「百色星穹」', '万华「百色星穹」'], hp: 2400, time: 42, bonus: 1400000,
             init: b => bossMoveTo(b, W / 2, 169, 40),
             think: every(2, (b, a, v) => {
                 // Seven panes fan out from a rotating heptagon. Each pane
@@ -871,7 +894,8 @@ BOSSES.ruriko = {
                     }
                 }, { unit: 'half', start: 6 }),
                 every(3, (b, a) => refraction(b, a, a.aim(b.x, b.y), 2, 7, 0.82, 3.68, 'star'), { start: 4 })) },
-        { kind: 'spell', name: '光符「无尽回廊的倒影」', hp: 2700, time: 48, bonus: 1600000,
+        { kind: 'spell', name: '光符「无尽回廊的倒影」',
+            names: ['光符「无尽回廊的倒影」', '光符「无尽回廊的倒影」', '虚镜「无间光廊」', '虚镜「无间光廊」'], hp: 2700, time: 48, bonus: 1600000,
             init: b => bossMoveTo(b, W / 2, 177, 50),
             think: onBar(2, 4, lookingGlass) }
     ]
@@ -1253,7 +1277,8 @@ BOSSES.souma = {
         { kind: 'non', hp: 665, highRankHp: [945, 1085], time: 20, init: b => bossMoveTo(b, W / 2, 150, 50),
             think: all(every(1, escapement, { start: 2 }), every(2, minuteHand, { start: 3 }),
                 every(4, (b, a) => answer(b, a, 'ball', 'blue'), { start: 2 })) },
-        { kind: 'spell', name: '机符「校准的齿轮」', hp: 940, highRankHp: [1360, 1520], time: 26, bonus: 500000,
+        { kind: 'spell', name: '机符「校准的齿轮」',
+            names: ['机符「校准的齿轮」', '机符「校准的齿轮」', '天机「黄铜咬合」', '天机「黄铜咬合」'], hp: 940, highRankHp: [1360, 1520], time: 26, bonus: 500000,
             init: b => bossMoveTo(b, W / 2, 150, 40),
             think: all(every(1, orrery, { start: 2 }), every(2, minuteHand, { start: 2 }),
                 every(4, (b, a) => answer(b, a, 'ball', 'red'), { start: 4 })) }
@@ -1276,7 +1301,8 @@ BOSSES.souma = {
                     a.fx('tick');
                 }, { start: 7 }),
                 every(6, (b, a) => bossWander(b, a), { start: 8 })) },
-        { kind: 'spell', name: '浑天「十二宫的岁差」', hp: 2500, time: 44, bonus: 1500000,
+        { kind: 'spell', name: '浑天「十二宫的岁差」',
+            names: ['浑天「十二宫的岁差」', '浑天「十二宫的岁差」', '浑天「黄道大岁差」', '浑天「黄道大岁差」'], hp: 2500, time: 44, bonus: 1500000,
             init: b => bossMoveTo(b, W / 2, 150, 40),
             think: onBar(1, 4, zodiacPendulum) },
         { kind: 'non', hp: 2100, time: 30, init: b => bossMoveTo(b, W / 2, 170, 50),
@@ -1303,7 +1329,8 @@ BOSSES.souma = {
                     fanLines(a.F, b.x, b.y, 3, a.aim(b.x, b.y), .49, 2 + a.d, 2.68, 4.46, 'rice', 'yellow');
                     a.sfx('tan');
                 }, { start: 4 })) },
-        { kind: 'spell', name: '时符「停摆的星历」', hp: 2800, time: 48, bonus: 1800000,
+        { kind: 'spell', name: '时符「停摆的星历」',
+            names: ['时符「缓行星历」', '时符「停摆的星历」', '逆时「倒转星历」', '绝时「永劫星历」'], hp: 2800, time: 48, bonus: 1800000,
             init: b => { bossMoveTo(b, W / 2, 148, 50); b.data.frozen = false; },
             think: every(1, (b, a) => {
                 const beat = a.beat % 4;
@@ -1757,6 +1784,7 @@ BOSSES.akane = {
         {
             kind: 'spell',
             name: '织符「经纬的星丝」',
+            names: ['织符「经纬的星丝」', '织符「经纬的星丝」', '天织「星纬天罗」', '天织「星纬天罗」'],
             hp: 1400,
             time: 28,
             bonus: 600000,
@@ -1811,6 +1839,7 @@ BOSSES.akane = {
         {
             kind: 'spell',
             name: '星织「银河的经线」',
+            names: ['星织「银河的经线」', '星织「银河的经线」', '星织「天河经纬」', '星织「天河经纬」'],
             hp: 2800,
             time: 46,
             bonus: 1800000,
@@ -1820,6 +1849,7 @@ BOSSES.akane = {
         {
             kind: 'spell',
             name: '天河「莫把今宵织尽」',
+            names: ['天河「莫把今宵织尽」', '天河「莫把今宵织尽」', '天河「今宵星锦」', '天河「织尽今宵」'],
             hp: 3000,
             time: 50,
             bonus: 2000000,
@@ -2211,6 +2241,7 @@ BOSSES.yura = {
         {
             kind: 'spell',
             name: '蚀符「吞日的黑冠」',
+            names: ['蚀符「吞日的黑冠」', '蚀符「吞日的黑冠」', '日蚀「黑冠噬日」', '日蚀「黑冠噬日」'],
             hp: 1500,
             time: 28,
             bonus: 700000,
@@ -2244,6 +2275,7 @@ BOSSES.yura = {
         {
             kind: 'spell',
             name: '暗星「引力透镜」',
+            names: ['暗星「引力透镜」', '暗星「引力透镜」', '暗星「视界星环」', '暗星「视界星环」'],
             hp: 2800,
             time: 46,
             bonus: 1800000,
@@ -2281,6 +2313,7 @@ BOSSES.yura = {
         {
             kind: 'spell',
             name: '日蚀「贝利珠」',
+            names: ['日蚀「微光珠」', '日蚀「贝利珠」', '全蚀「钻石环」', '全蚀「钻石环」'],
             hp: 3000,
             time: 48,
             bonus: 2000000,
@@ -2705,6 +2738,7 @@ BOSSES.sorane = {
         {
             kind: 'spell',
             name: '星律「天球的和弦」',
+            names: ['星律「天球的和弦」', '星律「天球的和弦」', '天律「群星共振」', '天律「群星共振」'],
             hp: 1700, highRankHp: [1560, 1680],
             time: 30,
             bonus: 800000,
@@ -2732,6 +2766,7 @@ BOSSES.sorane = {
         {
             kind: 'spell',
             name: '周天「十二宫交响曲」',
+            names: ['周天「十二宫交响曲」', '周天「十二宫交响曲」', '周天「黄道交响诗」', '周天「黄道交响诗」'],
             hp: 3000,
             time: 46,
             bonus: 2000000,
@@ -2809,6 +2844,7 @@ BOSSES.sorane = {
         {
             kind: 'spell',
             name: '星御「万象星殿的谐律」',
+            names: ['星御「星殿谐律」', '星御「万象星殿的谐律」', '星御「森罗谐律」', '星御「天球绝对谐律」'],
             hp: 3400,
             time: 52,
             bonus: 2500000,

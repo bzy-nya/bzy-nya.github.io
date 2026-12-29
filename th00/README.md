@@ -25,7 +25,7 @@ The game now loads through a single ES module entry:
 
 ## Spell Cards
 
-Choose **Spell Cards** on the campaign title screen, then pick a difficulty and team. Use ←/→ to switch stages, ↑/↓ to select a card and Z or Enter to start. You can also click a stage tab and then a card. All 22 cards are available, including midboss spells.
+Choose **Spell Cards** on the campaign title screen to browse all 22 spells, including midboss spells. Each spell has four consecutive entries from Easy through Lunatic. Use ←/→ to switch stages and ↑/↓ to select an entry. Hold ↑/↓ to scroll. Press Z or Enter to choose your team, then confirm to start. You can also click a stage tab, scroll with the mouse wheel and click a row. Esc or X returns to the previous screen.
 
 Selecting a card starts the stage's boss theme from the beginning. Music keeps playing on the result screen. Retrying there keeps the current beat, and retrying from the pause menu resumes from the paused position. Returning to the list restores the title theme.
 
@@ -34,6 +34,8 @@ An attempt starts at full power with no extra lives or bombs. A hit ends the att
 ## Music Room
 
 Press Z to open the campaign title, then choose Music Room. The track list and notes come from `assets/music/astral/cues.json`. Use ↑/↓ to select, Z or Enter to play, Space to pause, ←/→ to seek five seconds, −/+ to change volume, and L to toggle single-track repeat. Click a track or drag either slider with the mouse. X or Esc returns to the title.
+
+Track 16, ZUN’s **Player's Score**, uses the same recording as the practice modes. It loops on the Game Over screen. Continue resumes the stage or boss theme at the point of the last miss.
 
 ## Autoplay
 

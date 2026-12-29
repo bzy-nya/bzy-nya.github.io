@@ -125,18 +125,33 @@ export default {
             const p = project(x + m.x * 700, y + m.y * 700, z + m.z * 700);
             return p && p.y >= 88 && p.x >= 40 && p.x <= 560 ? p : undefined;
         }
-        // Project the same scrolling, bobbing pads as makeDecals. A low
-        // camera can put every leaf on one side of the visible channel.
+        // Looking down after the midboss, the far pads are visible too.
+        // Pick by river bank so both halves of a duet get distinct sources
+        // even when a bend carries the entire channel to one side of frame.
+        let water;
+        if (D.sec === 'c') {
+            const z = D.cam.target[2] - 22;
+            const wx = channel(z - D.z) + side * 30;
+            const p = project(wx, 0, z, -.1);
+            if (p) water = { ...p, wx, wz: z - D.z };
+        }
         let best, cost = Infinity;
         for (const pad of state.lilies) {
+            if (water && side && side * pad.x < 10) continue;
             const z = 120 - THREE.MathUtils.euclideanModulo(120 - pad.z - D.z, 900);
             const x = pad.x + channel(z - D.z);
             const h = .5 + .25 * Math.sin(D.f / 50 + pad.x * .1 + pad.z * .07);
             const p = project(x, h, z, -.44);
-            if (!p || p.y < 392 || (side && side * (p.x - 300) < 15)) continue;
-            const d = Math.hypot(p.y - 488, p.x - 300 - side * 115);
+            if (!p) continue;
+            if (water) {
+                if (p.y < 300 || p.y > 394) continue;
+            } else if (p.y < 392 || (side && side * (p.x - 300) < 15)) continue;
+            const d = water ? Math.hypot(p.y - water.y, p.x - water.x) : Math.hypot(p.y - 488, p.x - 300 - side * 115);
             if (d < cost) { cost = d; best = { ...p, wx: x, wz: z - D.z }; }
         }
+        // A gap in the lilies exposes open water. Give the wake its world
+        // position just like a pad so it scrolls away with the reflection.
+        if (water && cost > 62) return water;
         return cost < 120 ? best : undefined;
     },
     shots: shots({

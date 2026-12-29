@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { A } from '../js/campaign/assets.js';
+import { TH00_ASSET_PATHS } from '../js/core/config.js';
 import * as music from '../js/campaign/music.js';
 import { enterRoom, leaveRoom, roomInput } from '../js/campaign/music-room.js';
 
@@ -31,7 +32,10 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 const R = {};
 const key = code => roomInput(R, code);
 const click = (x, y) => roomInput(R, undefined, { x, y });
-const select = i => click(200, 100 + 32 * i);
+const select = i => click(200, 94 + 26 * i);
+assert.equal(cues.at(-1).id, 'playerScore');
+assert.equal(A.cues.playerScore.file, TH00_ASSET_PATHS.music.playerScore);
+assert.equal(A.cues.playerScore.title, "Player's Score");
 
 await music.playTrack('title');
 now = 152; // The title theme has already looped once.
@@ -80,6 +84,13 @@ for (let i = 0; i < cues.length; i++) {
     await settle();
     assert.equal(starts.at(-1).id, cues[i].id);
 }
+assert.equal(music.currentTrackId(), 'playerScore');
+assert.equal(music.playback().duration, A.cues.playerScore.loopEndSec);
+key(76); // Switch back to sequential playback at the last track.
+now += A.cues.playerScore.loopEndSec + .1;
+key();
+await settle();
+assert.equal(music.currentTrackId(), 'title');
 
 // Resolve out of order. Loading time must not consume the intro or revive a stale track.
 delays.set('stage3', null);
@@ -150,6 +161,43 @@ try {
 } finally {
     console.warn = warn;
 }
+
+// Game Over owns the transport until Continue, including while paused.
+// The stage clock counts full loops and the source resumes at its wrapped offset.
+for (const id of ['stage2', 'boss2']) {
+    await music.playTrack(id);
+    now += A.cues[id].loopEndSec + 2.5;
+    const saved = music.playback();
+    await music.playTrack('playerScore', { interrupt: true, waitForBuffer: true });
+    assert.deepEqual(starts.at(-1), { id: 'playerScore', offset: 0 });
+    assert.equal(music.dynamics(1), null, 'The unmetered Game Over cue has no scene accents');
+    now += A.cues.playerScore.loopEndSec + 1;
+    assert.ok(Math.abs(music.playback().position - .97) < .001);
+    music.pauseTrack();
+    now += 10;
+    music.resumeTrack();
+    assert.equal(starts.at(-1).id, 'playerScore');
+    music.resumeInterruptedTrack();
+    assert.deepEqual(starts.at(-1), { id, offset: saved.position });
+    assert.equal(music.time(), saved.elapsed);
+}
+
+// A quick Continue before the Game Over MP3 decodes must win the race.
+await music.preloadTrack('stage1');
+await music.preloadTrack('boss1');
+delays.set('playerScore', null);
+const pending = music.playTrack('playerScore', { interrupt: true, waitForBuffer: true });
+music.resumeInterruptedTrack();
+delays.get('playerScore')();
+await pending;
+delays.delete('playerScore');
+assert.equal(music.currentTrackId(), 'boss2');
+assert.equal(starts.at(-1).id, 'boss2');
+
+await music.playTrack('playerScore', { interrupt: true, waitForBuffer: true });
+await music.playTrack('title');
+music.resumeInterruptedTrack();
+assert.equal(music.currentTrackId(), 'title');
 // At 168 BPM, a 700 Hz test buffer has exactly 1000 samples per bar.
 // Mark each channel separately to catch a shifted splice or a shared buffer.
 const context = {

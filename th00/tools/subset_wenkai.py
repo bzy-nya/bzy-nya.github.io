@@ -16,6 +16,20 @@ PACKAGE_SHA256 = "f7ceaaf60568ebae637e09fe061a6bc36cfee3f134c742362322db055f1f1e
 CHINESE = re.compile(r"[\u3400-\u9fff\uf900-\ufaff\U00020000-\U000323af·—‘’“”…、。　「」『』・！，；：？（）＋＆～《》]")
 
 
+def version_reference(source, asset):
+    """Keep the stylesheet and font in sync on cached static sites."""
+    digest = sha256(asset.read_bytes()).hexdigest()[:10]
+    original = source.read_text(encoding="utf-8")
+    updated, count = re.subn(
+        rf"""/{re.escape(asset.name)}(?:\?v=[\w.-]+)?(?=['"])""",
+        f"/{asset.name}?v={digest}", original,
+    )
+    if count != 1:
+        raise ValueError(f"Expected one reference to {asset.name} in {source}")
+    if updated != original:
+        source.write_text(updated, encoding="utf-8")
+
+
 def build(package):
     if sha256(package.read_bytes()).hexdigest() != PACKAGE_SHA256:
         raise ValueError("Expected lxgw-wenkai-screen-web 1.530.0")
@@ -62,6 +76,9 @@ def build(package):
     combined.save(out)
     if TTFont(out).getBestCmap().keys() != characters:
         raise ValueError("Unexpected character map")
+    stylesheet = ROOT / "css/styles.css"
+    version_reference(stylesheet, out)
+    version_reference(ROOT / "index.html", stylesheet)
     print(f"{len(characters)} characters, {out.stat().st_size} bytes")
 
 

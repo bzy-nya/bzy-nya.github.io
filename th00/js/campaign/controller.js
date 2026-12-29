@@ -12,11 +12,11 @@ import { castPortrait, castTitle } from './player-cutin.js';
 import { bombBurst, stepBursts, renderBombFx } from './bomb-effects.js';
 import { castBomb, clearBomb, strikeBomb } from './bomb.js';
 import { createBoss, phaseHealth, PHASE_INVULN_FRAMES, stepBossMotion, renderBoss, bossMoveTo, startBossCast, remainingSpells } from './boss.js';
-import { STAGE_SCRIPTS, BOSSES, reprise } from './stages.js';
-import { CAST, STAGE_INFO, DIALOGUE, ENDING } from './story.js';
+import { STAGE_SCRIPTS, BOSSES, reprise, spellName } from './stages.js';
+import { CAST, STAGE_INFO, STAFF_ROLL, getRouteId, getStageDialogue, getEnding } from './story.js';
 import * as music from './music.js';
 import { enterRoom, leaveRoom, roomInput, renderRoom } from './music-room.js';
-import { cardInput, resultInput, selectedCard, renderCards, renderCardResult } from './spell-cards.js';
+import { cardInput, tickCards, resultInput, selectedCard, renderCards, renderCardChoice, renderCardResult } from './spell-cards.js';
 import { loadSfx, sfx } from './sfx.js';
 import { openPause, pauseInput } from './pause.js';
 import { advanceStageScene, prepareStageScene, renderStageScene, resetStageScene, stageSceneReady, stageOrigin } from './scenes3d.js';
@@ -25,14 +25,9 @@ import {
     renderBanners, renderDialogue, renderStageTitle, renderBgm
 } from './hud.js';
 import { HAN } from './typography.js';
+import { DIFFS, drawMenuLabel, drawDifficulty } from './menu-lettering.js';
 
 const LATIN = '"Hoefler Text", "Georgia", "Times New Roman", serif';
-const DIFFS = [
-    { id: 'easy', name: 'Easy', desc: '给想悠闲赏星的妖精', color: '#9ff0a8' },
-    { id: 'normal', name: 'Normal', desc: '普通的星蚀之夜', color: '#a8d8ff' },
-    { id: 'hard', name: 'Hard', desc: '星辰开始认真了', color: '#ffc07a' },
-    { id: 'lunatic', name: 'Lunatic', desc: '连天球都在发狂', color: '#ff8fd0' }
-];
 const TEAM_ORDER = ['pair_cirno', 'pair_daiyousei', 'solo_cirno', 'solo_daiyousei', 'coop'];
 const TITLE_ITEMS = [
     { id: 'story', label: 'Game Start' },
@@ -42,8 +37,8 @@ const TITLE_ITEMS = [
 ];
 export const PRACTICE_LABELS = Object.values(STAGE_INFO).map(({ label, title }, i, stages) =>
     `${i === stages.length - 1 ? 'Finale' : label}　${title}`);
-const TITLE_Y = 516, TITLE_STEP = 44;
-const DIFF_Y = 360, DIFF_STEP = 82;
+const TITLE_Y = 505, TITLE_STEP = 54;
+const DIFF_Y = 351, DIFF_STEP = 94;
 const STAGE_Y = 330, STAGE_STEP = 52;
 const TEAM_SIDE = 140;
 const KEYS = { up: 38, down: 40, left: 37, right: 39, z: 90, x: 88, enter: 13, esc: 27, w: 87, s: 83, a: 65, d: 68 };
@@ -66,9 +61,12 @@ export function createAstral(game, options = {}) {
         game,
         state: 'loading',
         frame: 0,
-        menu: { cursor: 0, diff: 1, team: 0, stage: 0, practice: false, spells: false, cardIndex: 0, t: 0 },
+        menu: {
+            cursor: 0, diff: 1, team: 0, stage: 0, practice: false, spells: false, t: 0,
+            cardStage: 0, cardIndex: 0, cardTop: 0, cardScroll: 0, cardHeld: 0
+        },
         get previewCoop() {
-            return ['team', 'stagesel', 'spellsel'].includes(this.state) && TEAM_ORDER[this.menu.team] === 'coop';
+            return ['team', 'stagesel'].includes(this.state) && TEAM_ORDER[this.menu.team] === 'coop';
         },
         prev: new Uint8Array(256),
         keys: null,
@@ -80,6 +78,17 @@ export function createAstral(game, options = {}) {
         options
     };
     window.__astral = R;
+    R.previewEnding = (route = 'pair', isTrue = true) => {
+        if (!R.run) {
+            const teamId = route === 'cirno' ? 'solo_cirno' : route === 'daiyousei' ? 'solo_daiyousei' : 'pair_cirno';
+            R.menu.team = Math.max(0, TEAM_ORDER.indexOf(teamId));
+            startRun(R, 6);
+            R.run.preparing = false;
+        }
+        R.state = 'play';
+        R.run.continues = isTrue ? 0 : 1;
+        beginEnding(R, { route, isTrue });
+    };
     loadCampaignAssets(game.renderCache)
         .then(() => Promise.all([loadSfx(), prepareStageScene(1), music.preloadTrack('title')]))
         .then(() => {
@@ -99,7 +108,7 @@ function pressed(R, code) {
     return !!R.keys[code] && !R.prev[code];
 }
 
-const parentMenu = { stagesel: 'team', spellsel: 'team', cardResult: 'spellsel', team: 'diff', diff: 'title', music: 'title' };
+const parentMenu = { stagesel: 'team', spellsel: 'title', cardResult: 'spellsel', team: 'diff', diff: 'title', music: 'title' };
 function returnToCards(R) {
     R.run = R.api = null;
     R.state = 'spellsel';
@@ -109,9 +118,10 @@ function returnToCards(R) {
 }
 
 function goBack(R) {
-    const parent = parentMenu[R.state];
+    const parent = R.state === 'team' && R.menu.spells ? 'spellsel' : parentMenu[R.state];
     if (!parent) return 'exit';
     if (R.state === 'music') leaveRoom(R);
+    if (R.state === 'spellsel') R.menu.cardHeld = 0;
     if (R.state === 'cardResult') returnToCards(R);
     R.state = parent;
     R.menu.t = 0;
@@ -137,17 +147,32 @@ function menuTick(R, code, point) {
     }
     if (R.state === 'spellsel' || R.state === 'cardResult') {
         const keys = { up, down, left, right, ok };
-        const action = R.state === 'spellsel' ? cardInput(m, keys, point) : resultInput(R.run, keys, point);
+        let action;
+        if (R.state === 'spellsel') {
+            if (code === undefined && !point) {
+                const heldUp = R.keys[KEYS.up] || R.keys[KEYS.w] || R.gamepad?.buttons[12]?.pressed;
+                const heldDown = R.keys[KEYS.down] || R.keys[KEYS.s] || R.gamepad?.buttons[13]?.pressed;
+                action = tickCards(m, Number(!!heldDown) - Number(!!heldUp));
+            }
+            action ??= cardInput(m, keys, point);
+        } else action = resultInput(R.run, keys, point);
         if (action === 'back') return goBack(R);
-        if (action === 'start') {
+        if (action === 'team') {
+            R.state = 'team';
+            m.cardHeld = 0;
+            m.cardScroll = m.cardTop;
+            m.t = 0;
             sfx('ok');
-            startRun(R, m.stage + 1, selectedCard(m));
+        } else if (action === 'retry') {
+            sfx('ok');
+            startRun(R, R.run.stageN, R.run.card);
         } else if (action === 'select') {
             m.t = 0;
             sfx('select');
         } else if (R.state === 'spellsel' && m.t === 12) {
-            prepareStageScene(m.stage + 1);
-            music.preloadTrack(selectedCard(m).trackId);
+            const card = selectedCard(m);
+            prepareStageScene(card.stageN);
+            music.preloadTrack(card.trackId);
         }
         return;
     }
@@ -158,8 +183,8 @@ function menuTick(R, code, point) {
         if (up) move('cursor', TITLE_ITEMS.length, -1);
         if (down) move('cursor', TITLE_ITEMS.length, 1);
         if (point) {
-            const i = Math.floor((point.y - TITLE_Y + 32) / TITLE_STEP);
-            if (i < 0 || i >= TITLE_ITEMS.length || point.x < W - 265 || point.x > W - 55) return;
+            const i = Math.round((point.y - TITLE_Y) / TITLE_STEP);
+            if (i < 0 || i >= TITLE_ITEMS.length || point.x < 218 || point.x > W - 28) return;
             m.cursor = i;
         }
         if (ok || point) {
@@ -173,12 +198,12 @@ function menuTick(R, code, point) {
                 m.spells = mode === 'cards';
                 m.practice = mode !== 'story';
                 if (!m.practice) music.preloadTrack(STAGE_INFO[1].stage);
-                R.state = 'diff';
+                R.state = m.spells ? 'spellsel' : 'diff';
             }
         }
     } else if (R.state === 'diff') {
-        if (up) move('diff', 4, -1);
-        if (down) move('diff', 4, 1);
+        if (up) move('diff', DIFFS.length, -1);
+        if (down) move('diff', DIFFS.length, 1);
         if (point) {
             const i = Math.floor((point.y - DIFF_Y) / DIFF_STEP + .5);
             if (i < 0 || i >= DIFFS.length || Math.abs(point.x - W / 2) > 140) return;
@@ -196,9 +221,8 @@ function menuTick(R, code, point) {
         if (ok || point) {
             sfx('ok');
             if (m.spells) {
-                R.state = 'spellsel';
-                m.t = 0;
-                if (!selectedCard(m)) m.cardIndex = 0;
+                const card = selectedCard(m);
+                startRun(R, card.stageN, card);
             } else if (m.practice) {
                 R.state = 'stagesel';
                 m.t = 0;
@@ -235,7 +259,7 @@ function startRun(R, stageN, card = null) {
     const players = team.coop
         ? [createPlayer(1, 'cirno', 'cirno', W * 0.36, H - 90, true), createPlayer(2, 'daiyousei', 'daiyousei', W * 0.64, H - 90, true)]
         : [createPlayer(1, team.fast, team.slow, W / 2, H - 90, false)];
-    const d = m.diff;
+    const d = card?.difficulty ?? m.diff;
     R.run = {
         teamId, team, players, d, practice: m.practice, card,
         keepCardMusic: !!card && R.run?.card === card && music.currentTrackId() === card.trackId && !music.playback().failed,
@@ -246,6 +270,8 @@ function startRun(R, stageN, card = null) {
         lifePieces: 0, bombPieces: 0,
         graze: 0, pointItems: 0, pointValue: 10000,
         continues: 0,
+        spellsCleared: 0, spellsTotal: 0,
+        misses: 0, bombsUsed: 0,
         F: new BulletField(), items: new ItemField(),
         shots: [], enemies: [], deaths: [], banners: [],
         bombFx: [], bombBursts: [], freezeFx: [], sparks: [],
@@ -453,7 +479,7 @@ function spawnBoss(R, returning = null) {
     bossMoveTo(run.boss, W / 2, 160, 90);
     run.phase = 'bossIntro';
     run.sched.length = 0;
-    startDialogue(R, DIALOGUE[run.stageN].pre, () => {
+    startDialogue(R, getStageDialogue(run.stageN, run.teamId, 'pre'), () => {
         run.phase = 'boss';
         run.trackId = run.info.boss;
         music.playTrack(run.info.boss);
@@ -503,7 +529,7 @@ function nextPhase(R, b) {
             R.history[key] = h;
             saveHistory(R.history);
         }
-        run.spellDec = { name: ph.name, t: 0, bonus: ph.bonus || 1000000, history: h, failed: false, key, boss: b };
+        run.spellDec = { name: spellName(ph, run.d), t: 0, bonus: ph.bonus || 1000000, history: h, failed: false, key, boss: b };
         run.cutin = { id: b.id, t: 0 };
         run.sceneEvents.push({ name: 'spell' });
         run.F.cancelAll((x) => run.items.spawn('star', x.x, x.y, { auto: true }));
@@ -522,8 +548,10 @@ function endPhase(R, b, byTimeout) {
     run.items.autoCollectAll();
     sfx('cancel', R.frame);
     if (ph.kind === 'spell') {
+        run.spellsTotal++;
         const success = b.captured && (!byTimeout || ph.survival);
         if (success) {
+            run.spellsCleared++;
             const bonus = Math.floor(run.spellDec.bonus / 10) * 10;
             run.score += bonus;
             const h = R.history[run.spellDec.key];
@@ -541,6 +569,7 @@ function endPhase(R, b, byTimeout) {
     }
     run.spellDec = null;
     run.deaths.push({ x: b.x, y: b.y, t: 0, big: true });
+    if (b.isMid && b.pi === b.def.phases.length - 1) run.sceneEvents.push({ name: 'midbossExit' });
     run.sceneEvents.push({ name: 'shake', amp: 7 }, { name: 'flash', amp: 0.5 });
     sfx('enemyDie', R.frame);
     b.gap = 60;
@@ -615,6 +644,7 @@ function dialogueTick(R) {
 
 export function astralClick(R) {
     if (R?.run?.dialogue) { R.clickAdvance = true; return true; }
+    if (R?.run?.phase === 'ending') { endingTick(R, null, { x: W / 2, y: H / 2 }); return true; }
     return false;
 }
 
@@ -630,6 +660,7 @@ function worldFor(R) {
         tryBomb(p) {
             if (run.bombs <= 0 || run.bombFx.some((f) => f.t < f.life * 0.7)) return false;
             run.bombs--;
+            run.bombsUsed++;
             p.invuln = Math.max(p.invuln, 210);
             p.dying = 0;
             if (run.boss) run.boss.captured = false;
@@ -685,13 +716,15 @@ function killPlayer(R, p) {
     p.invuln = 230;
     p.y = H + 40;
     run.lives--;
+    run.misses++;
     run.bombs = Math.max(run.bombs, 3);
     if (run.lives < 0) {
         run.lives = 0;
+        run.continuePhase = run.phase;
         run.phase = 'over';
         run.overCursor = 0;
-        music.pauseTrack();
-    }
+        music.playTrack('playerScore', { interrupt: true, waitForBuffer: true });
+    } else if (run.lives === 0) music.preloadTrack('playerScore');
 }
 
 function damageEnemy(R, e, dmg, shot = false) {
@@ -884,6 +917,9 @@ function playTick(R, lag) {
             p.input.special = p.input.specEdgeDown = p.input.specEdgeUp = false;
         }
         updatePlayer(p, world);
+        // Freeze both pilots and any pending stage transitions on the
+        // final miss. A simultaneous co-op hit must not restart the music.
+        if (run.phase === 'over') return;
     }
 
     if (run.dialogue) dialogueTick(R);
@@ -1109,7 +1145,7 @@ function bossDefeated(R) {
     run.items.autoCollectAll();
     sfx('enemyDie', R.frame);
     b.phase = null;
-    startDialogue(R, DIALOGUE[run.stageN].post, () => {
+    startDialogue(R, getStageDialogue(run.stageN, run.teamId, 'post', { isBad: run.continues > 0 }), () => {
         bossMoveTo(b, b.x, -120, 70);
         run.phase = 'clear';
         run.clearT = 0;
@@ -1131,12 +1167,162 @@ function clearTick(R) {
     if (run.clearT >= 240) {
         saveHi(R);
         if (run.practice || run.stageN >= 6) {
-            if (run.stageN >= 6 && !run.practice) { run.phase = 'ending'; run.endT = 0; music.playTrack('title'); }
+            if (run.stageN >= 6 && !run.practice) beginEnding(R);
             else { R.state = 'title'; R.run = null; R.api = null; music.playTrack('title'); }
         } else {
             beginStage(R, run.stageN + 1);
         }
     }
+}
+
+const endingCgs = new Map();
+function getEndingCg(name) {
+    if (!name) return null;
+    if (!endingCgs.has(name)) {
+        const img = new Image();
+        img.src = `assets/images/astral/endings/${name}.png`;
+        endingCgs.set(name, img);
+    }
+    const img = endingCgs.get(name);
+    return img.complete && img.naturalWidth > 0 ? img : null;
+}
+
+function recordEndingProgress(ending) {
+    try {
+        const raw = localStorage.getItem('astral.progress');
+        const data = raw ? JSON.parse(raw) : {};
+        const endings = Array.isArray(data.endings) ? data.endings : [];
+        if (ending?.id && !endings.includes(ending.id)) endings.push(ending.id);
+        const next = {
+            ...data,
+            endings,
+            extraUnlocked: Boolean(data.extraUnlocked || ending?.unlocksExtra)
+        };
+        localStorage.setItem('astral.progress', JSON.stringify(next));
+    } catch (_) { /* noop */ }
+}
+
+function playEndingTrack(id, fallback = 'title') {
+    const track = music.hasTrack?.(id) ? id : fallback;
+    music.playTrack(track);
+}
+
+function beginEnding(R, override = null) {
+    const run = R.run;
+    const route = override?.route || getRouteId(run.teamId);
+    const isTrue = override?.isTrue !== undefined ? Boolean(override.isTrue) : run.continues === 0;
+    const data = getEnding(route, isTrue);
+    recordEndingProgress(data);
+    prepareStageScene(data.scene || 1);
+    getEndingCg(data.cg);
+    if (data.staffCg) getEndingCg(data.staffCg);
+    run.phase = 'ending';
+    run.endT = 0;
+    run.ending = {
+        route,
+        isTrue,
+        data,
+        stage: 'story', // story | staff | result
+        page: 0,
+        pageT: 0,
+        staffY: H + 60,
+        staffT: 0,
+        resultT: 0
+    };
+    playEndingTrack(data.track, 'title');
+}
+
+function endingTick(R, code, point) {
+    const run = R.run;
+    const end = run.ending;
+    if (!end) {
+        R.state = 'title';
+        R.run = null;
+        R.api = null;
+        return;
+    }
+
+    const tick = code === undefined && !point;
+    const confirm = tick
+        ? pressed(R, KEYS.z) || pressed(R, KEYS.enter)
+        : Boolean(point) || code === KEYS.z || code === KEYS.enter;
+    const cancel = tick ? pressed(R, KEYS.esc) : code === KEYS.esc;
+    const fast = Boolean(R.keys[17] || R.keys[KEYS.z]);
+
+    if (tick) run.endT++;
+
+    if (end.stage === 'story') {
+        const page = end.data.pages[end.page];
+        const readyFrames = 45 + (page?.lines?.length || 1) * 34;
+        if (tick) end.pageT += R.keys[17] ? 4 : 1;
+        if (confirm) {
+            if (end.pageT < readyFrames) {
+                end.pageT = readyFrames;
+            } else if (end.page + 1 < end.data.pages.length) {
+                end.page++;
+                end.pageT = 0;
+                sfx('select');
+            } else if (end.isTrue) {
+                end.stage = 'staff';
+                end.staffT = 0;
+                end.staffY = H + 70;
+                sfx('ok');
+                playEndingTrack(end.data.staffTrack, 'title');
+            } else {
+                end.stage = 'result';
+                end.resultT = 0;
+                sfx('ok');
+            }
+        } else if (cancel && end.pageT > 20) {
+            end.stage = end.isTrue ? 'staff' : 'result';
+            end.staffT = 0;
+            end.staffY = H + 70;
+            end.resultT = 0;
+            if (end.stage === 'staff') playEndingTrack(end.data.staffTrack, 'title');
+        }
+        return;
+    }
+
+    if (end.stage === 'staff') {
+        const totalHeight = staffRollHeight();
+        if (tick) {
+            end.staffT++;
+            end.staffY -= fast ? 3.2 : 0.85;
+            if (end.staffY + totalHeight < -80) {
+                end.stage = 'result';
+                end.resultT = 0;
+            }
+        }
+        if ((cancel || (confirm && end.staffT > 90 && !tick)) && end.staffT > 30) {
+            end.stage = 'result';
+            end.resultT = 0;
+            sfx('select');
+        }
+        return;
+    }
+
+    if (end.stage === 'result') {
+        if (tick) end.resultT++;
+        if (end.resultT > 40 && (confirm || cancel)) {
+            sfx('ok');
+            R.state = 'title';
+            R.run = null;
+            R.api = null;
+            music.playTrack('title');
+        }
+    }
+}
+
+function staffRollHeight() {
+    let y = 0;
+    for (const item of STAFF_ROLL) {
+        if (item.kind === 'title') y += 110;
+        else if (item.kind === 'heading') y += 54;
+        else if (item.kind === 'credit') y += 52;
+        else if (item.kind === 'fin') y += 120;
+        else y += 36;
+    }
+    return y;
 }
 
 function saveHi(R) {
@@ -1165,9 +1351,9 @@ function overTick(R, code, point) {
             run.score = run.continues;
             run.lives = 2;
             run.bombs = 3;
-            run.phase = run.boss && !run.boss.done ? 'boss' : 'stage';
-            run.players.forEach((p) => { p.respawn = 40; p.invuln = 240; });
-            music.resumeTrack();
+            run.phase = run.continuePhase ?? 'stage';
+            run.players.forEach((p) => { p.dying = 0; p.respawn = 40; p.invuln = 240; });
+            music.resumeInterruptedTrack();
         } else {
             saveHi(R);
             R.state = 'title';
@@ -1175,18 +1361,6 @@ function overTick(R, code, point) {
             R.api = null;
             music.playTrack('title');
         }
-    }
-}
-
-function endingTick(R, code, point) {
-    const run = R.run;
-    const tick = code === undefined && !point;
-    if (tick) run.endT++;
-    const confirm = tick ? pressed(R, KEYS.z) || pressed(R, KEYS.enter) : point || code === KEYS.z || code === KEYS.enter;
-    if (run.endT > 240 && confirm) {
-        R.state = 'title';
-        R.run = null;
-        R.api = null;
     }
 }
 
@@ -1371,7 +1545,7 @@ function renderPlay(R, g) {
         castTitle(g, cast);
     }
     if (run.phase === 'over') renderOver(g, run);
-    if (run.phase === 'ending') renderEnding(g, run);
+    if (run.phase === 'ending') renderEnding(g, run, R);
 }
 
 
@@ -1391,19 +1565,227 @@ function renderOver(g, run) {
     g.restore();
 }
 
-function renderEnding(g, run) {
+function drawCoverImage(g, img, alpha = 1) {
+    if (!img) return false;
+    const scale = Math.max(W / img.naturalWidth, H / img.naturalHeight);
+    const dw = img.naturalWidth * scale;
+    const dh = img.naturalHeight * scale;
     g.save();
-    g.fillStyle = `rgba(2,3,10,${Math.min(0.85, run.endT / 120)})`;
+    g.globalAlpha = alpha;
+    g.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh);
+    g.restore();
+    return true;
+}
+
+function drawEndingBackdrop(g, run, R, cgName, dim = 0.58) {
+    const end = run.ending;
+    const fade = Math.min(1, run.endT / 50);
+    renderStageScene(g, end.data.scene || 1, R.frame, { sec: 'title', bp: music.beatPosition(), bpb: 4 });
+    const cg = getEndingCg(cgName);
+    if (cg) drawCoverImage(g, cg, fade * 0.92);
+    g.fillStyle = `rgba(4, 7, 18, ${dim * fade})`;
     g.fillRect(0, 0, W, H);
+}
+
+function renderEnding(g, run, R) {
+    const end = run.ending;
+    if (!end) return;
+    g.save();
+
+    if (end.stage === 'story') {
+        drawEndingBackdrop(g, run, R, end.data.cg, 0.42);
+        const page = end.data.pages[end.page];
+        const pageFade = Math.min(1, end.pageT / 28);
+
+        // Soft character portraits in upper-mid stage
+        const portraits = page?.portraits || [];
+        portraits.forEach((p, idx) => {
+            const imgs = A.portraits[p.id];
+            const img = imgs?.[p.mood] || imgs?.normal;
+            if (!img) return;
+            const ph = 400;
+            const pw = img.naturalWidth ? (img.naturalWidth / img.naturalHeight) * ph : 270;
+            const solo = portraits.length === 1;
+            const cx = solo ? W / 2 : (p.side === 'left' ? W * 0.27 : W * 0.73);
+            const bob = Math.sin(R.frame * 0.03 + idx * 1.7) * 4;
+            g.save();
+            g.globalAlpha = pageFade * 0.9;
+            g.drawImage(img, cx - pw / 2, 130 + bob, pw, ph);
+            g.restore();
+        });
+
+        // Lower cinematic gradient panel for narration readability
+        const grad = g.createLinearGradient(0, 420, 0, H);
+        grad.addColorStop(0, 'rgba(4, 7, 18, 0)');
+        grad.addColorStop(0.26, 'rgba(4, 7, 18, 0.78)');
+        grad.addColorStop(1, 'rgba(4, 7, 18, 0.96)');
+        g.fillStyle = grad;
+        g.fillRect(0, 420, W, H - 420);
+
+        // Ending badge & title at top
+        g.textAlign = 'center';
+        g.globalAlpha = Math.min(1, run.endT / 45);
+        g.font = `600 13px ${LATIN}`;
+        g.fillStyle = end.isTrue ? '#ffe59c' : '#ffb0c4';
+        g.fillText(end.data.code, W / 2, 54);
+        g.font = `700 24px ${HAN}`;
+        g.fillStyle = '#ffffff';
+        g.fillText(end.data.title, W / 2, 86);
+        g.font = `italic 13px ${LATIN}`;
+        g.fillStyle = 'rgba(216, 228, 255, 0.78)';
+        g.fillText(end.data.sub || '', W / 2, 108);
+
+        // Story lines
+        g.font = `500 17px ${HAN}`;
+        const lines = page?.lines || [];
+        lines.forEach((line, i) => {
+            const a = Math.max(0, Math.min(1, (end.pageT - 18 - i * 32) / 28));
+            g.globalAlpha = a;
+            g.fillStyle = '#f2f6ff';
+            g.fillText(line, W / 2, 548 + i * 38);
+        });
+
+        // Page indicator & prompt
+        g.globalAlpha = 0.72;
+        g.font = `500 12px ${HAN}`;
+        g.fillStyle = '#b9c8ee';
+        g.fillText(`${end.page + 1} / ${end.data.pages.length}　·　按 Z / 点击继续　(Esc 跳过)`, W / 2, H - 34);
+        g.restore();
+        return;
+    }
+
+    if (end.stage === 'staff') {
+        drawEndingBackdrop(g, run, R, end.data.staffCg || end.data.cg, 0.56);
+        g.textAlign = 'center';
+        let y = end.staffY;
+        for (const item of STAFF_ROLL) {
+            if (item.kind === 'title') {
+                if (y > -120 && y < H + 120) {
+                    g.font = `700 32px ${HAN}`;
+                    g.fillStyle = '#ffffff';
+                    g.fillText(item.text, W / 2, y);
+                    if (item.sub) {
+                        g.font = `italic 15px ${LATIN}`;
+                        g.fillStyle = '#cfe0ff';
+                        g.fillText(item.sub, W / 2, y + 30);
+                    }
+                }
+                y += 110;
+            } else if (item.kind === 'heading') {
+                if (y > -60 && y < H + 60) {
+                    g.font = `700 14px ${LATIN}`;
+                    g.fillStyle = '#ffe39a';
+                    g.fillText(`— ${item.text} —`, W / 2, y);
+                }
+                y += 54;
+            } else if (item.kind === 'credit') {
+                if (y > -60 && y < H + 60) {
+                    g.font = `500 12px ${HAN}`;
+                    g.fillStyle = 'rgba(195, 212, 245, 0.78)';
+                    g.fillText(item.role, W / 2, y);
+                    g.font = `600 18px ${HAN}`;
+                    g.fillStyle = '#f5f8ff';
+                    g.fillText(item.name, W / 2, y + 23);
+                }
+                y += 52;
+            } else if (item.kind === 'fin') {
+                if (y > -100 && y < H + 100) {
+                    g.font = `700 24px ${LATIN}`;
+                    g.fillStyle = '#ffe59c';
+                    g.fillText(item.text, W / 2, y);
+                    if (item.sub) {
+                        g.font = `italic 14px ${LATIN}`;
+                        g.fillStyle = '#b9d4ff';
+                        g.fillText(item.sub, W / 2, y + 32);
+                    }
+                }
+                y += 120;
+            } else {
+                y += 36;
+            }
+        }
+
+        // Top & bottom soft vignette for credits readability
+        const topFade = g.createLinearGradient(0, 0, 0, 90);
+        topFade.addColorStop(0, 'rgba(4, 7, 18, 0.92)');
+        topFade.addColorStop(1, 'rgba(4, 7, 18, 0)');
+        g.fillStyle = topFade;
+        g.fillRect(0, 0, W, 90);
+
+        const botFade = g.createLinearGradient(0, H - 90, 0, H);
+        botFade.addColorStop(0, 'rgba(4, 7, 18, 0)');
+        botFade.addColorStop(1, 'rgba(4, 7, 18, 0.95)');
+        g.fillStyle = botFade;
+        g.fillRect(0, H - 90, W, 90);
+
+        g.globalAlpha = 0.65;
+        g.font = `500 12px ${HAN}`;
+        g.fillStyle = '#b9c8ee';
+        g.fillText('按住 Z / Ctrl 加速　·　Esc 跳过演职员表', W / 2, H - 24);
+        g.restore();
+        return;
+    }
+
+    // Phase 3: Clear Result Summary Card
+    drawEndingBackdrop(g, run, R, end.data.cg, 0.66);
+    const a = Math.min(1, end.resultT / 30);
+    g.globalAlpha = a;
+
+    const cardX = 68, cardY = 148, cardW = W - 136, cardH = 472;
+    g.fillStyle = 'rgba(8, 13, 30, 0.84)';
+    g.fillRect(cardX, cardY, cardW, cardH);
+    g.strokeStyle = end.isTrue ? 'rgba(255, 229, 156, 0.55)' : 'rgba(255, 176, 196, 0.5)';
+    g.lineWidth = 1.5;
+    g.strokeRect(cardX, cardY, cardW, cardH);
+
     g.textAlign = 'center';
-    g.font = `500 17px ${HAN}`;
-    ENDING.forEach((line, i) => {
-        const a = Math.max(0, Math.min(1, (run.endT - 60 - i * 50) / 60));
-        g.globalAlpha = a;
-        g.fillStyle = '#eef3ff';
-        g.fillText(line, W / 2, 240 + i * 40);
+    g.font = `700 13px ${LATIN}`;
+    g.fillStyle = end.isTrue ? '#ffe59c' : '#ffb0c4';
+    g.fillText(end.data.code, W / 2, cardY + 42);
+
+    g.font = `700 28px ${HAN}`;
+    g.fillStyle = '#ffffff';
+    g.fillText(end.isTrue ? 'ALL CLEAR!' : 'STAGE 6 CLEAR', W / 2, cardY + 80);
+
+    g.font = `500 15px ${HAN}`;
+    g.fillStyle = '#cfe0ff';
+    g.fillText(`「${end.data.title}」`, W / 2, cardY + 110);
+
+    const rows = [
+        ['难度 Difficulty', DIFFS[run.d]?.name || 'Normal'],
+        ['出击组合 Team', run.team?.label || ''],
+        ['最终得分 Score', String(run.score || 0).replace(/\B(?=(\d{3})+(?!\d))/g, ',')],
+        ['擦弹总数 Graze', String(run.graze || 0)],
+        ['符卡收取 Spells', `${run.spellsCleared || 0} / ${run.spellsTotal || 0}`],
+        ['续关次数 Continues', String(run.continues || 0)],
+        ['被弹 / 符卡 Miss / Bomb', `${run.misses || 0} / ${run.bombsUsed || 0}`]
+    ];
+
+    rows.forEach(([k, v], i) => {
+        const ry = cardY + 158 + i * 32;
+        g.textAlign = 'left';
+        g.font = `500 14px ${HAN}`;
+        g.fillStyle = 'rgba(205, 218, 248, 0.82)';
+        g.fillText(k, cardX + 36, ry);
+        g.textAlign = 'right';
+        g.font = `600 15px ${HAN}`;
+        g.fillStyle = '#ffffff';
+        g.fillText(v, cardX + cardW - 36, ry);
     });
-    g.globalAlpha = 1;
+
+    g.textAlign = 'center';
+    g.font = `600 14px ${HAN}`;
+    if (end.isTrue) {
+        g.fillStyle = '#ffe59c';
+        g.fillText('★ Extra Stage「Da Capo」线索已解锁', W / 2, cardY + cardH - 54);
+    } else if (end.data.hint) {
+        g.fillStyle = '#ffb8cc';
+        g.fillText(end.data.hint, W / 2, cardY + cardH - 54);
+    }
+
+    g.font = `500 13px ${HAN}`;
+    g.fillStyle = 'rgba(205, 218, 248, 0.8)';
+    g.fillText('按 Z / Enter 或点击返回标题', W / 2, cardY + cardH - 22);
     g.restore();
 }
 
@@ -1413,11 +1795,34 @@ function renderMenu(R, g) {
     const f = R.frame;
     renderStageScene(g, 1, f, { sec: 'title', bp: music.beatPosition(), bpb: 4 });
     if (R.state === 'music') return renderRoom(R, g);
-    if (R.state === 'spellsel') return renderCards(R, g, DIFFS[m.diff], TEAMS[TEAM_ORDER[m.team]]);
+    if (R.state === 'spellsel') return renderCards(R, g);
     g.fillStyle = 'rgba(3, 5, 16, 0.45)';
     g.fillRect(0, 0, W, H);
 
-    // logo
+    if (R.state === 'team' && m.spells) renderCardChoice(g, selectedCard(m));
+    else renderLogo(g);
+
+    if (R.state === 'title') {
+        TITLE_ITEMS.forEach(({ label }, i) => drawMenuLabel(g, label, 532, TITLE_Y + i * TITLE_STEP, i === m.cursor, f));
+    } else if (R.state === 'diff') {
+        DIFFS.forEach((d, i) => drawDifficulty(g, d, W / 2, DIFF_Y + i * DIFF_STEP, i === m.diff, f));
+    } else if (R.state === 'team') {
+        renderTeamSelect(g, R);
+    } else if (R.state === 'stagesel') {
+        PRACTICE_LABELS.forEach((label, i) => menuItem(g, label, W - 50, STAGE_Y + i * STAGE_STEP, i === m.stage, f, 22));
+    }
+    if (R.state !== 'title') {
+        g.save();
+        g.font = `16px ${HAN}`;
+        g.fillStyle = '#d1def6';
+        g.textAlign = 'right';
+        g.textBaseline = 'middle';
+        g.fillText('‹  返回', 560, 46);
+        g.restore();
+    }
+}
+
+function renderLogo(g) {
     g.save();
     g.textAlign = 'left';
     g.shadowColor = 'rgba(120, 180, 255, 0.8)';
@@ -1432,41 +1837,6 @@ function renderMenu(R, g) {
     g.fillStyle = '#cfe0ff';
     g.fillText('～ Frozen Astral Orrery', 105, 228);
     g.restore();
-
-    if (R.state === 'title') {
-        TITLE_ITEMS.forEach(({ label }, i) => menuItem(g, label, W - 70, TITLE_Y + i * TITLE_STEP, i === m.cursor, f));
-    } else if (R.state === 'diff') {
-        DIFFS.forEach((d, i) => {
-            const sel = i === m.diff;
-            const y = DIFF_Y + i * DIFF_STEP;
-            g.save();
-            g.globalAlpha = sel ? 1 : 0.45;
-            g.textAlign = 'center';
-            g.font = `italic 700 ${sel ? 40 : 32}px ${LATIN}`;
-            g.shadowColor = d.color;
-            g.shadowBlur = sel ? 16 : 0;
-            g.fillStyle = d.color;
-            g.fillText(d.name, W / 2 + (sel ? Math.sin(f * 0.1) * 2 : 0), y);
-            g.shadowBlur = 0;
-            g.font = `14px ${HAN}`;
-            g.fillStyle = '#e8eeff';
-            g.fillText(d.desc, W / 2, y + 24);
-            g.restore();
-        });
-    } else if (R.state === 'team') {
-        renderTeamSelect(g, R, f);
-    } else if (R.state === 'stagesel') {
-        PRACTICE_LABELS.forEach((label, i) => menuItem(g, label, W - 50, STAGE_Y + i * STAGE_STEP, i === m.stage, f, 22));
-    }
-    if (R.state !== 'title') {
-        g.save();
-        g.font = `16px ${HAN}`;
-        g.fillStyle = '#d1def6';
-        g.textAlign = 'right';
-        g.textBaseline = 'middle';
-        g.fillText('‹  返回', 560, 46);
-        g.restore();
-    }
 }
 
 function menuItem(g, text, x, y, sel, f, size = 30) {
@@ -1486,7 +1856,7 @@ function menuItem(g, text, x, y, sel, f, size = 30) {
     g.restore();
 }
 
-function renderTeamSelect(g, R, f) {
+function renderTeamSelect(g, R) {
     const m = R.menu;
     const id = TEAM_ORDER[m.team];
     const team = TEAMS[id];

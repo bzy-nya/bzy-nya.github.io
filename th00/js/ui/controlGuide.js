@@ -40,6 +40,12 @@ function binding(x, y, key, action, tone = '') {
     return `<g class="legend ${tone}">${caps}${label(x + 3, y, action, 14, 'start')}</g>`;
 }
 
+function indicators(x, y) {
+    return ['#e74f72','#e9b64d','#18bd90'].map((color, i) =>
+        `<rect x="${x + i * 17}" y="${y}" width="10" height="5" rx="1" fill="${color}"/>`
+    ).join('');
+}
+
 function keyboard(campaign, auto, music) {
     const combat = campaign && !music;
     const movement = 'WASD';
@@ -49,9 +55,7 @@ function keyboard(campaign, auto, music) {
         return cap([55,64,76][i] + 30 * j, 9 + i * 27, 26, s,
             used ? s.charCodeAt(0) : 0, movement.includes(s) ? 'motion' : 'action');
     }).join('')).join('');
-    const indicators = auto ? label(301, 20, '●  AI', 16, 'middle', 'ai-mark')
-        : [0,1,2].map(i => `<rect x="${289 + i * 17}" y="22" width="10" height="5" rx="1" fill="${['#e74f72','#e9b64d','#18bd90'][i]}"/>`).join('');
-    let svg = frame(2, 2, 356, 122) + letters + indicators
+    let svg = frame(2, 2, 356, 122) + letters + indicators(289, 22)
         + cap(11, 9, 40, 'Esc', 27) + cap(11, 36, 49, 'Tab')
         + cap(11, 63, 61, 'Shift', music ? 0 : 16, 'modifier')
         + cap(11, 90, 45, 'Ctrl', combat ? 17 : 0)
@@ -68,8 +72,8 @@ function keyboard(campaign, auto, music) {
         + binding(3,143,auto ? ['←','↑','↓','→'] : [...movement],'移动','motion') + binding(137,143,'Shift','低速','modifier')
         + binding(252,143,'Esc', campaign ? '返回/暂停' : '暂停')
         + binding(3,168,'Z', auto ? '射击' : '开始 / 射击','action');
-    if (auto) svg += label(137,168,'亮起的键为 AI 当前操作',14,'start','ai-mark');
-    else if (combat) svg += binding(137,168,'X','符卡','action') + binding(252,168,'C','特技','action');
+    if (auto) return svg;
+    if (combat) svg += binding(137,168,'X','符卡','action') + binding(252,168,'C','特技','action');
     else svg += binding(137,168,['←','↑','↓','→'],'移动','motion');
     return svg;
 }
@@ -132,7 +136,7 @@ function pair() {
 function duoAI() {
     return [0,1].map(i => `<g data-pilot="${i}" transform="translate(0 ${i * 91})">
         ${frame(2,2,356,83)}
-        ${label(47,30,(i+1)+'P',19,'middle',i ? 'p2-ink' : 'p1-ink')}${label(47,57,'● AI',13,'middle','ai-mark')}
+        ${label(47,30,(i+1)+'P',19,'middle',i ? 'p2-ink' : 'p1-ink')}${indicators(25, 55)}
         ${cap(94,16,65,'Shift',16,'modifier',26)}${cap(170,16,48,'Z',90,'action',26)}
         ${label(126,62,'低速')}${label(194,62,'射击')}${arrows(244,16,30)}
         </g>`).join('');
@@ -160,7 +164,7 @@ export function createControlGuide(root) {
             description = '上下选曲，Z 播放，空格暂停，左右调整进度，加减调节音量，L 循环，Esc 返回';
         } else if (mode === 'coop') {
             picture = auto ? duoAI() : pair();
-            description = auto ? '1P 和 2P 的 AI 按键，方向键移动，Shift 低速，Z 射击'
+            description = auto ? '1P 和 2P 实时按键，方向键移动，Shift 低速，Z 射击'
                 : '双方自动射击。1P 方向键或 WASD 移动，Q 或 Shift 低速，X 符卡，C 冻结。2P 鼠标移动，左键低速，右键瞬移，中键或空格施放符卡';
         } else if (mode === 'mouse') {
             picture = mouseGuide(campaign);
@@ -170,7 +174,8 @@ export function createControlGuide(root) {
             description = '左摇杆移动，A 开始或射击，L2 低速，Start 暂停' + (campaign ? '，B 符卡，X 特技' : '');
         } else {
             picture = keyboard(campaign, auto, false);
-            description = (auto ? 'AI 实时按键。' : '') + '方向键或 WASD 移动，Z 开始或射击，Shift 低速，Esc 返回或暂停'
+            description = auto ? '实时按键，方向键移动，Shift 低速，Z 射击，Esc 返回或暂停'
+                : '方向键或 WASD 移动，Z 开始或射击，Shift 低速，Esc 返回或暂停'
                 + (campaign ? '，X 符卡，C 特技，Ctrl 快进对话' : '');
         }
         root.dataset.device = mode;

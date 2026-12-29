@@ -3,7 +3,8 @@ import { A } from './assets.js';
 import * as music from './music.js';
 import { HAN } from './typography.js';
 
-const FIRST = 100, STEP = 32;
+const FIRST = 94, STEP = 26;
+const TRACK_LABELS = { title: 'Title', ending: 'Ending', staff: 'Staff Roll', playerScore: 'Game Over' };
 const LATIN = 'Georgia,"Times New Roman",serif';
 const GOLD = '#ffe0a6', WHITE = '#f4f9ff', ICE = '#b7d4f5';
 const pad = n => String(n).padStart(2, '0');
@@ -180,7 +181,7 @@ function trackList(g, r, beats) {
         const color = playing ? GOLD : selected ? WHITE : ICE;
         if (selected) {
             g.fillStyle = band;
-            g.fillRect(10, y - 15, 580, 30);
+            g.fillRect(10, y - STEP / 2 + 1, 580, STEP - 2);
             star(g, 30, y, 7, GOLD);
         }
         text(g, pad(i + 1), 68, y, 'italic 17px ' + LATIN, color, 'right');
@@ -192,7 +193,7 @@ function trackList(g, r, beats) {
                 g.fillRect(351 + j * 5, y + 7 - h, 3, h);
             }
         }
-        const label = i === 0 ? 'Title' : (cue.id.startsWith('boss') ? 'Boss ' : 'Stage ') + cue.id.slice(-1);
+        const label = TRACK_LABELS[cue.id] ?? (cue.id.startsWith('boss') ? 'Boss ' : 'Stage ') + cue.id.slice(-1);
         text(g, label, 461, y, 'italic 16px ' + LATIN, color, 'right');
         text(g, clock(cue.albumEndSec ?? cue.loopEndSec), 560, y, '16px ' + LATIN, color, 'right');
     }
@@ -272,7 +273,8 @@ export function renderRoom(R, g) {
     const status = p.failed ? '加载失败，空格重试' : p.paused ? '已暂停' : p.loading ? '载入中…' : '正在播放';
     text(g, cue.title, 160, 542, '700 25px ' + HAN, WHITE);
     text(g, cue.subtitle, 160, 570, 'italic 18px ' + LATIN, ICE);
-    text(g, status + '　·　' + cue.bpm + ' BPM', 160, 597, '15px ' + HAN, GOLD);
+    const detail = cue.bpm ? cue.bpm + ' BPM' : TRACK_LABELS[cue.id];
+    text(g, status + '　·　' + detail, 160, 597, '15px ' + HAN, GOLD);
     const lines = r.notes[r.playing];
     lines.forEach((s, i) => text(g, s, 40, lines.length === 1 ? 644 : 632 + i * 24, '17px ' + HAN, WHITE));
     controls(g, r, p);

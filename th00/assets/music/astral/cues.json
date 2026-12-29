@@ -630,5 +630,94 @@
         "endBar": 126
       }
     ]
+  },
+  {
+    "id": "ending",
+    "title": "星辰重新转动的夜半",
+    "subtitle": "When the Orrery Turns Again",
+    "comment": "异变结束后的雾之湖。星光落进水里，不再急着赶路了。",
+    "bpm": 108,
+    "beatsPerBar": 4,
+    "file": "assets/music/astral/ending.mp3",
+    "offsetSec": 0.0,
+    "loopStartSec": 8.88888888888889,
+    "loopEndSec": 80.0,
+    "totalBars": 36,
+    "sections": [
+      {
+        "name": "intro",
+        "startBar": 1,
+        "endBar": 5
+      },
+      {
+        "name": "theme",
+        "startBar": 5,
+        "endBar": 13
+      },
+      {
+        "name": "answer",
+        "startBar": 13,
+        "endBar": 21
+      },
+      {
+        "name": "bridge",
+        "startBar": 21,
+        "endBar": 29
+      },
+      {
+        "name": "reprise",
+        "startBar": 29,
+        "endBar": 37
+      }
+    ]
+  },
+  {
+    "id": "staff",
+    "title": "星谱的余韵",
+    "subtitle": "Afterglow of the Astral Score",
+    "comment": "演职员表滚到最后，星图背面悄悄亮起了一个反复记号。",
+    "bpm": 136,
+    "beatsPerBar": 4,
+    "file": "assets/music/astral/staff.mp3",
+    "offsetSec": 0.0,
+    "loopStartSec": 7.058820861678004,
+    "loopEndSec": 91.76471655328798,
+    "totalBars": 52,
+    "sections": [
+      {
+        "name": "intro",
+        "startBar": 1,
+        "endBar": 5
+      },
+      {
+        "name": "theme",
+        "startBar": 5,
+        "endBar": 21
+      },
+      {
+        "name": "bridge",
+        "startBar": 21,
+        "endBar": 29
+      },
+      {
+        "name": "reprise",
+        "startBar": 29,
+        "endBar": 45
+      },
+      {
+        "name": "turnaround",
+        "startBar": 45,
+        "endBar": 53
+      }
+    ]
+  },
+  {
+    "id": "playerScore",
+    "title": "Player's Score",
+    "subtitle": "ZUN  ·  Mountain of Faith",
+    "comment": "满身疮痍时的曲子。刚才那一颗，明明躲开了呀。",
+    "file": "assets/music/Player's Score.mp3",
+    "loopStartSec": 0,
+    "loopEndSec": 75.78229
   }
 ]

@@ -118,7 +118,7 @@ export class Director {
             hooks.onEvent?.(e);
         }
         if (this.hold > 0) this.hold--;
-        else this.z += this.cur.speed;
+        else this.z += this.stage.scrollSpeed?.(this) ?? this.cur.speed;
         this.shake *= 0.88;
         this.afterglow += (this.flash - this.afterglow) * .28;
         this.flash *= 0.9;
@@ -148,18 +148,29 @@ const GradeShader = {
     uniforms: {
         tDiffuse: { value: null }, uTime: { value: 0 }, uVignette: { value: 0.5 }, uGrain: { value: 0.03 }, uCA: { value: 0.5 },
         uFlash: { value: new THREE.Vector3() }, uLift: { value: new THREE.Vector3() }, uGain: { value: new THREE.Vector3(1, 1, 1) },
-        uSat: { value: 1 }, uContrast: { value: 1 }
+        uSat: { value: 1 }, uContrast: { value: 1 }, uFlight: { value: new THREE.Vector3() }
     },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
     fragmentShader: /* glsl */`
         uniform sampler2D tDiffuse; uniform float uTime; uniform float uVignette; uniform float uGrain; uniform float uCA;
         uniform vec3 uFlash; uniform vec3 uLift; uniform vec3 uGain; uniform float uSat; uniform float uContrast;
+        uniform vec3 uFlight;
         varying vec2 vUv;
         void main(){
           vec2 d = vUv - 0.5;
           float r2 = dot(d, d);
           vec2 o = d * r2 * uCA * 0.06;
           vec3 col = vec3(texture2D(tDiffuse, vUv + o).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - o).b);
+          // A short exposure along the travel axis, only towards the edges.
+          // Sprites and shots are drawn after this background pass.
+          if(uFlight.z>0.){
+            vec2 ray = vUv - uFlight.xy;
+            vec2 stride = ray * (uFlight.z / 6.) * smoothstep(.18, .62, length(ray));
+            col *= .25;
+            for(int i=1;i<=6;i++){
+              col += texture2D(tDiffuse, vUv - float(i)*stride).rgb * (.23-.03*float(i));
+            }
+          }
           col = col * uGain + uLift;
           float l = dot(col, vec3(0.299, 0.587, 0.114));
           col = mix(vec3(l), col, uSat);
@@ -274,6 +285,14 @@ export function renderInstance(inst, g, sc) {
     gu.uCA.value = P.ca + D.shake * 0.08;
     gu.uSat.value = P.sat;
     gu.uContrast.value = P.contrast;
+    // The grove scrolls along world Z, even when the lens is banked.
+    const flight = gu.uFlight.value;
+    if (P.flightBlur) {
+        flight.copy(cam.position);
+        flight.z -= 1;
+        flight.project(cam);
+        flight.set(.5 + .5 * flight.x, .5 + .5 * flight.y, P.flightBlur);
+    } else flight.z = 0;
     gu.uLift.value.set(...P.lift);
     gu.uGain.value.set(...P.gain);
     const fl = Math.min(0.19, D.afterglow * 0.29);

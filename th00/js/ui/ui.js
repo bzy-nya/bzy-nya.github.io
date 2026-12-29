@@ -59,6 +59,17 @@ function setupEventListeners() {
     // Mouse events
     canvas_dom.addEventListener("mousemove", handleMouseMove);
     canvas_dom.addEventListener("mouseleave", clearPointer);
+    let wheelDelta = 0, lastWheel = 0;
+    canvas_dom.addEventListener('wheel', e => {
+        if (game.campaign?.state !== 'spellsel' || !game.state.isRunning || e.ctrlKey || !e.deltaY) return;
+        e.preventDefault();
+        if (e.timeStamp - lastWheel > 180 || wheelDelta * e.deltaY < 0) wheelDelta = 0;
+        lastWheel = e.timeStamp;
+        wheelDelta += e.deltaMode ? Math.sign(e.deltaY) : e.deltaY / 46;
+        const rows = Math.trunc(wheelDelta);
+        wheelDelta -= rows;
+        if (rows) game.campaignInput(null, { phase: 'wheel', rows: Math.max(-3, Math.min(3, rows)) });
+    }, { passive: false });
     game_container_dom.addEventListener("mousedown", handleMouseDown);
     window.addEventListener("mousemove", e => {
         if (game.campaign?.room?.drag) game.campaignPointer(e.clientX, e.clientY, 'move');
@@ -143,7 +154,7 @@ function handleGameControls(e) {
     if (isModeControlKey(e)) return;
     const campaign = game.campaign;
     if (campaign && (campaign.pauseMenu || e.keyCode === 27 ||
-        (game.state.isRunning && campaign.state !== 'play'))) {
+        (game.state.isRunning && (campaign.state !== 'play' || campaign.run?.phase === 'over')))) {
         if (!e.repeat) game.campaignInput(e.keyCode);
         return;
     }
@@ -544,6 +555,18 @@ function onGameStatUpdate(fps, graze) {
     }
 };
 
+async function previewEnding(route = 'pair', isTrue = true) {
+    if (!isCampaignMode()) set_mode(9);
+    if (!game.campaign) await startOrResumeGame();
+    const R = game.campaign;
+    if (!R) return;
+    while (R.state === 'loading' && !R.error) {
+        await new Promise((resolve) => setTimeout(resolve, 40));
+    }
+    if (R.error) throw new Error(R.error);
+    R.previewEnding(route, isTrue);
+}
+
 // Explicitly make functions available globally for HTML onclick handlers
 window.set_mode = set_mode;
 window.set_observe = set_observe;
@@ -551,6 +574,7 @@ window.set_autoplay = set_autoplay;
 window.set_keyboard = set_keyboard;
 window.set_mouse = set_mouse;
 window.set_gamepad = set_gamepad;
+window.previewEnding = previewEnding;
 
 setGameCallbacks({
     onGameOver,

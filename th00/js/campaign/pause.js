@@ -2,6 +2,7 @@
 // from the captured frame, without stepping either the scene or the game.
 import { W, H } from './bullets.js';
 import { sfx } from './sfx.js';
+import { spellName } from './stages.js';
 import { HAN } from './typography.js';
 
 const GOLD = '#f6d69d';
@@ -83,7 +84,7 @@ export function openPause(R, difficulty) {
     const run = R.run;
     text(g, 'P A U S E', 300, 196, 'italic 18px Georgia,serif', GOLD);
     text(g, '游戏暂停', 300, 246, '700 36px ' + HAN, PALE);
-    const title = run.card ? run.card.phase.name : run.info.title;
+    const title = run.card ? spellName(run.card.phase, run.d) : run.info.title;
     text(g, title + '　·　' + difficulty + (run.practice ? '　练习' : ''), 300, 279, '16px ' + HAN, '#c6d5f3');
     rule(g, 301);
     rule(g, 546);

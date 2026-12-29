@@ -123,6 +123,19 @@ const pad = (axes, ...buttons) => ({
     const keys = legends.map(([, group]) =>
         [...group.matchAll(/<text class="key-face"[^>]*>([^<]+)<\/text>/g)].map(match => match[1]));
     assert.deepEqual(keys, [['↑', '↓'], ['Z'], ['Space'], ['←', '→'], ['−', '+'], ['L']]);
+
+    game.campaign.state = 'title';
+    const lights = () => root.innerHTML.match(/<rect [^>]+width="10" height="5"[^>]+>/g);
+    update(game, true, false);
+    const manual = lights();
+    assert.equal(manual.length, 3);
+    game.settings.autoplay = true;
+    update(game, true, false);
+    assert.deepEqual(lights(), manual);
+    assert.doesNotMatch(root.innerHTML, /亮起的键|AI|●/);
+    update(game, true, true);
+    assert.equal(lights().length, 6);
+    assert.doesNotMatch(root.innerHTML, /亮起的键|AI|●/);
 }
 
 console.log('Campaign keyboard, pointer, controller, guide and menu checks passed.');

@@ -7,9 +7,81 @@ import { createEnemy, stepEnemy } from '../js/campaign/enemies.js';
 import { phrase } from '../js/campaign/formations.js';
 import { choir } from '../js/campaign/choir.js';
 import { remainingSpells } from '../js/campaign/boss.js';
-import { BOSSES } from '../js/campaign/stages.js';
+import { BOSSES, STAGE_SCRIPTS } from '../js/campaign/stages.js';
+import { Director, poseCamera } from '../js/campaign/scene3/engine.js';
+import { THREE } from '../js/campaign/scene3/lib.js';
+import lakeStage from '../js/campaign/scene3/stages/s1.js';
+import groveStage from '../js/campaign/scene3/stages/s2.js';
 
 const cues = JSON.parse(readFileSync(new URL('../assets/music/astral/cues.json', import.meta.url)));
+
+// Even in a gap between lily pads, both replies should start in the
+// projected channel. Their first charge still follows a 1.5 beat ascent.
+{
+    const D = new Director(lakeStage);
+    D.step({ sec: 'c', bp: 280, startBeat: 240 }, {});
+    const camera = new THREE.PerspectiveCamera(60, .75);
+    poseCamera(camera, D.cam);
+    const project = (x, y, z) => {
+        const p = new THREE.Vector3(x, y, z).project(camera);
+        return { x: 300 * (1 + p.x), y: 400 * (1 - p.y) };
+    };
+    const state = { lilies: [] };
+    const origin = side => lakeStage.origin({ state, D }, side, project);
+    for (const [bar, times, banks] of [[7, [0, 1, 2, 3, 5, 6], [-1, 1]], [10, [0, 0], [-1, 1]], [14, [0, .5, 1, 1.5], [1, -1]]]) {
+        const actors = [], contacts = [];
+        const a = {
+            anchor: 0, d: 1, origin,
+            after(dt, fn) { this.anchor = dt; fn(); },
+            fx(name, p) { if (name === 'surface') contacts.push(p); },
+            spawn(spec) { actors.push([this.anchor, createEnemy(spec)]); }
+        };
+        STAGE_SCRIPTS[1].find(([sec, offset]) => sec === 'c' && offset === bar)[3](a);
+        assert.deepEqual(actors.map(([t]) => t), times);
+        assert.deepEqual(contacts.map(p => p.side), banks);
+        for (const [i, p] of contacts.entries()) {
+            const [t, e] = actors.at(i - 2);
+            assert.deepEqual(project(p.wx, 0, p.wz + D.z), { x: e.x, y: e.y });
+            assert.ok(e.depthScale < .8 && e.y > 300);
+            e.motion(e, { bp: t + 1.5 });
+            assert.ok(e.depthScale === 1 && e.y < 250);
+        }
+    }
+    D.sec = 'b';
+    assert.equal(origin(1), undefined, 'Low shots must not invent a takeoff');
+}
+
+// The piano starts on bar 69. A timeout may deliver no exit event at all,
+// while the last card can also break partway through the pickup.
+for (const exitOffset of [null, -10, -1, 0]) {
+    const cue = cues.find(c => c.id === 'stage2');
+    const start = name => (cue.sections.find(s => s.name === name).startBar - 1) * cue.beatsPerBar;
+    const piano = start('c'), chorus = start('climax');
+    const D = new Director(groveStage);
+    let previous, peak = 0;
+    const exitFrame = exitOffset == null ? null : Math.ceil((10 + exitOffset) * 3600 / cue.bpm);
+    for (let frame = 0; frame < (chorus - piano + 20) * 3600 / cue.bpm; frame++) {
+        const bp = piano - 10 + frame * cue.bpm / 3600;
+        const sec = bp < piano ? 'midboss' : bp < chorus ? 'c' : 'climax';
+        const z = D.z;
+        const events = frame === exitFrame ? [{ name: 'midbossExit' }] : [];
+        D.step({ sec, bp, startBeat: start(sec), events }, { onEvent: e => groveStage.onEvent({}, D, e) });
+        const speed = D.z - z;
+        if (previous != null) assert.ok(Math.abs(speed - previous) < .085, 'Abrupt camera speed change');
+        if (bp >= piano - 4 && bp < piano - 1) assert.ok(exitOffset === -10 ? speed > 1 : speed < .4);
+        if (bp >= piano + 4 && bp < chorus) {
+            assert.ok(speed > 5 && speed < 7, 'Sustain the fast run through the last piano phrase');
+            if (bp < piano + 8) assert.ok(D.cam.eye[1] < 34 && D.cam.fov > 1.35, 'Reach the low, wide shot by the second bar');
+            peak = Math.max(peak, speed);
+        }
+        if (bp >= chorus + 8) {
+            assert.ok(Math.abs(speed - groveStage.shots.climax.speed) < .001);
+            assert.equal(D.cur.post.flightBlur, 0);
+        }
+        previous = speed;
+    }
+    assert.ok(peak > 6.5);
+}
 
 // Synthetic transients with an offset and a non-repeating introduction.
 {

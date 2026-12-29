@@ -36,6 +36,10 @@ export function cueOf(id) {
     return A.cues[id] || { id, bpm: 150, beatsPerBar: 4, offsetSec: 0, sections: [] };
 }
 
+export function hasTrack(id) {
+    return Boolean(A.cues[id]?.file);
+}
+
 // [destination bar, album bar]. Crossfade just BEFORE each attack so the
 // downbeat stays sample-aligned. The album and its Music Room loop stay intact.
 export function stageEdit(ac, source, cue) {
@@ -86,8 +90,8 @@ export function preloadTrack(id, preview = false) {
             return null;
         });
     buffers.set(key, p);
-    // Keep the title and two recent tracks (stage + boss). A decoded song
-    // can take over 60 MB, so browsing the album mustn't pin all 13 in RAM.
+    // Keep the title and two recent tracks. Browsing the album shouldn't
+    // pin the whole collection of decoded audio in memory.
     if (buffers.size > 3) buffers.delete([...buffers.keys()].find(key => key !== 'title'));
     return p;
 }
@@ -135,12 +139,16 @@ function startSource(fadeIn) {
     cur.silent = false;
 }
 
-export async function playTrack(id, { fadeIn = 0.04, fromSec = 0, preview = false, waitForBuffer = false } = {}) {
+export async function playTrack(id, { fadeIn = 0.04, fromSec = 0, preview = false, waitForBuffer = false, interrupt = false } = {}) {
+    // Hold the battle clock and its exact buffer, even if the interlude
+    // evicts it from the cache. Leaving for the title drops both tracks.
+    const interrupted = interrupt ? cur : null;
+    if (interrupted) pauseTrack();
     stopTrack(preview || cur?.preview ? 0.05 : 0.3);
     const token = {};
     cur = {
         id, cue: cueOf(id), token, buffer: null, src: null, gain: null,
-        base: fromSec, startAt: 0, paused: false, silent: true, preview, waitForBuffer,
+        base: fromSec, startAt: 0, paused: false, silent: true, preview, waitForBuffer, interrupted,
         silentStart: performance.now() / 1000
     };
     const buffer = await preloadTrack(id, preview);
@@ -187,6 +195,15 @@ export function resumeTrack() {
     else { cur.silent = true; cur.silentStart = performance.now() / 1000; }
 }
 
+export function resumeInterruptedTrack() {
+    const battle = cur?.interrupted;
+    if (!battle) return;
+    stopTrack(.08);
+    if (!battle.buffer) return playTrack(battle.id, { fromSec: battle.base });
+    cur = battle;
+    resumeTrack();
+}
+
 // Monotonic seconds on the track timeline (loops keep counting forward).
 export function time() {
     if (!cur) return 0;
@@ -202,7 +219,8 @@ export function currentTrackId() {
 }
 
 export function dynamics(bp) {
-    return cur ? musicPulse(accents.get(cur.buffer), cur.cue, bp) : null;
+    if (!cur?.cue.beatsPerBar) return null;
+    return musicPulse(accents.get(cur.buffer), cur.cue, bp);
 }
 
 export function playback() {

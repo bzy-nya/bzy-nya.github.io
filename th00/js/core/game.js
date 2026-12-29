@@ -268,7 +268,7 @@ export const game = {
             this.campaign.pauseMenu = null;
             TH00_INPUT_STATE.keys.fill(false);
             this.campaign.prev.fill(0);
-            if (this.campaign.run?.phase !== 'over') astralResume(this.campaign);
+            astralResume(this.campaign);
         } else {
             resumeStageMusic();
         }

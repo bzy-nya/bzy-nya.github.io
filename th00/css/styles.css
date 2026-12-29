@@ -1,6 +1,6 @@
 @font-face {
     font-family: 'Astral WenKai';
-    src: url('../assets/fonts/wenkai-screen.woff2') format('woff2');
+    src: url('../assets/fonts/wenkai-screen.woff2?v=990c2a7a89') format('woff2');
     font-weight: 400;
     font-display: swap;
 }
@@ -302,6 +302,14 @@ button.active {
     line-height: 1.55;
 }
 
+#info {
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+    text-align: center;
+}
+
 body.dark-theme .control-hint,
 body.dark-theme #info {
     border-top-color: rgba(255, 255, 255, 0.22);
@@ -378,14 +386,12 @@ body.dark-theme #info {
     dominant-baseline: central;
 }
 .control-hint .key-face,
-.control-hint .ai-mark,
 .control-hint .p1-ink,
 .control-hint .p2-ink {
     fill: var(--ink);
     font-family: 'JetBrains Mono', 'IBM Plex Sans SC', monospace;
     font-weight: 700;
 }
-.control-hint .ai-mark { fill: var(--pressed); }
 .control-hint .p1-ink { fill: var(--pilot-blue); }
 .control-hint .p2-ink { fill: var(--pilot-green); }
 .control-hint .motion { --face: #a4dfff; --ink: #094875; }

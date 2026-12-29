@@ -55,7 +55,7 @@ function pool(scene, U) {
                 varying vec4 vReflect;
                 varying vec3 vWorld;
                 uniform sampler2D tDiffuse, uFlow;
-                uniform float uTime,uScroll,uPulse;
+                uniform float uTime,uScroll,uPulse,uRush;
                 uniform vec2 uEcho;
                 uniform vec4 uDrops[5];
                 void main(){
@@ -64,6 +64,11 @@ function pool(scene, U) {
                     float k=texture2D(uFlow,st+.026*uTime).g;
                     float m=texture2D(uFlow,st.yx*.37-.019*uTime).g;
                     vec2 ripple=vec2(k-.049,m-.049);
+                    // Long highlights in the current. Keep the texture pinned
+                    // to the stream bed as the viewpoint drops to water level.
+                    vec2 flowUV=vec2(q.x*.032+.014*sin(.024*q.y),q.y*.0013+.004*uTime);
+                    float flow=texture2D(uFlow,flowUV).g;
+                    ripple=mix(ripple,vec2(flow-.049,(m-.049)*.35),.76*uRush);
                     float rings=0.;
                     for(int i=0;i<5;i++){
                         vec4 p=uDrops[i];
@@ -86,6 +91,8 @@ function pool(scene, U) {
                     vec3 bed=mix(vec3(.015,.092,.071),vec3(.006,.026,.057),patina);
                     vec3 c=bed*(.47+3.1*m+1.6*k);
                     c+=reflection*vec3(.41,.67,.72)*(.46+fresnel*.63);
+                    float glint=smoothstep(.058,.136,flow)*smoothstep(6.,31.,shoal);
+                    c+=vec3(.055,.175,.164)*glint*uRush*(1.-smoothstep(75.,255.,length(cameraPosition-vWorld)));
                     float caustic=.5+.5*sin(q.x*.159+q.y*.069+29.*(m+k));
                     c+=vec3(.033,.098,.083)*pow(caustic,4.)*m*8.*(1.-.91*patina);
                     c+=vec3(.12,.28,.28)*rings;
@@ -311,8 +318,8 @@ export default {
             dur: 240,
             fov: 1.08,
             fog: { near: 85, far: 710, color: [0.044, 0.162, 0.166] },
-            post: { bloom: 0.56, bloomPulse: 0.038, threshold: 0.62, exposure: 0.84, sat: 1.17, ca: 0.13, vignette: 0.48, grain: 0.013 },
-            p: { open: 0, light: 1, mirror: 0 }
+            post: { bloom: 0.56, bloomPulse: 0.038, threshold: 0.62, exposure: 0.84, sat: 1.17, ca: 0.13, vignette: 0.48, grain: 0.013, flightBlur: 0 },
+            p: { open: 0, light: 1, mirror: 0, rush: 0 }
         },
         {
             title: { eye: [0, 33, 87], target: [0, 86, -210], speed: 0.33, p: { open: 0.43, mirror: 0.59 } },
@@ -338,7 +345,15 @@ export default {
                 p: { light: 0.66 },
                 post: { exposure: 0.72 }
             },
-            c: { eye: [24, 112, 64], target: [-26, 3, -95], speed: 1.38, roll: 0.142, dur: 289, p: { light: 1.21 }, fog: { color: [0.036, 0.172, 0.143] } },
+            // Drop between the stone lanterns on the first piano run. The
+            // final speed carries into the two-bar pull-up at the clearing.
+            c: {
+                eye: [0, 27, 86], target: [0, -30, -174],
+                speed: 6.05, fov: 1.39, sway: .42, dur: 102,
+                post: { flightBlur: .052, vignette: .57 },
+                p: { light: 1.21, rush: 1 },
+                fog: { near: 106, far: 790, color: [0.036, 0.172, 0.143] }
+            },
             climax: {
                 eye: [0, 34, 72],
                 target: [0, 80, -235],
@@ -372,6 +387,7 @@ export default {
             uEcho: { value: new THREE.Vector2() },
             uSockets: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, 0, 0)) },
             uLight: { value: 1 },
+            uRush: { value: 0 },
             uOpen: { value: 0 },
             uDisc: { value: new THREE.Vector2() },
             uBreak: { value: 0 }
@@ -407,7 +423,23 @@ export default {
     onBeat(s, D, beat, down) {
         if (down) drop(s, D, Math.sin(beat * 3.87) * 47, -105 + 27 * Math.sin(beat * 1.44), 0.97);
     },
+    // Let the stream start moving as soon as the last midboss card breaks.
+    // The full push belongs to bar 69 even if the player clears it early.
+    scrollSpeed(D) {
+        if (D.sec !== 'midboss' && D.sec !== 'c') return D.cur.speed;
+        const { lerp, smoothstep } = THREE.MathUtils;
+        const lift = D.v.exitBeat == null ? 0 : smoothstep(D.bp - D.v.exitBeat, 0, 4);
+        if (D.sec === 'midboss') return lerp(D.cur.speed, 1.34, lift);
+        const bar = D.sectionBar;
+        const opening = lerp(D.from.speed, 1.34, lift);
+        // Each four-bar phrase surges and releases. At bar 16 the surge
+        // reaches zero, so the next shot can take over without a speed cut.
+        const run = D.to.speed - 1.08 * (1 - smoothstep(bar, 1, 11));
+        const swell = .62 * Math.sin(Math.PI * bar / 4) ** 2;
+        return lerp(opening, run + swell, smoothstep(bar, 0, 1));
+    },
     onEvent(s, D, e) {
+        if (e.name === 'midbossExit') D.v.exitBeat = D.bp;
         if (e.name === 'castOff') {
             D.v.pendants ??= [];
             D.v.pendants.push({ ...e.socket, start: D.bp });
@@ -443,15 +475,24 @@ export default {
             cam.eye[0] -= 29 * arc(2, 15);
         }
         if (D.sec === 'c') {
-            cam.roll -= 0.31 * arc(2, 14);
-            cam.target[1] += 81 * arc(4, 15);
+            // Dive, skim the banks, lift over the answering phrase, then
+            // pass beneath the last arch. Leave the playing field level.
+            const dive = arc(0, 1.25), lift = arc(4, 9), skim = arc(8, 15);
+            const bank = arc(0, 4) - arc(4, 8) + arc(8, 12) - arc(12, 16);
+            cam.eye[0] += 11 * bank;
+            cam.eye[1] += 18 * lift - 8 * skim;
+            cam.target[1] += 24 * lift - 36 * dive;
+            cam.roll += .112 * bank;
+            cam.fov += .065 * dive + .042 * skim;
         }
         if (D.sec === 'climax') {
             cam.target[1] += 39 * open;
             cam.roll += 0.083 * arc(1, 14) - 0.061 * arc(11, 23);
         }
-        cam.eye[0] += channel(cam.eye[2] - D.z);
-        cam.target[0] += channel(cam.target[2] - D.z) * 0.62;
+        // At speed, follow the broad course rather than whipping the lens
+        // back and forth at every small bend in the channel.
+        cam.eye[0] += channel(cam.eye[2] - D.z) * (1 - .55 * p.rush);
+        cam.target[0] += channel(cam.target[2] - D.z) * (.62 - .34 * p.rush);
         const lights = U.uSockets.value;
         const pendants = D.v.pendants;
         if (pendants) while (pendants.length && D.bp - pendants[0].start >= 1) pendants.shift();
@@ -478,6 +519,7 @@ export default {
         U.uRange.value.set(fog.near, fog.far);
         U.uMist.value.set(...fog.color);
         U.uLight.value = p.light;
+        U.uRush.value = p.rush;
         U.uOpen.value = p.open + 0.46 * open;
         U.uBreak.value = 0.38 * open + 0.27 * D.v.glow;
         s.disc.visible = p.mirror > 0.002;

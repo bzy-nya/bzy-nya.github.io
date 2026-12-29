@@ -4,7 +4,7 @@
 
 The subset uses only the proportional Screen face from [lxgw-wenkai-screen-web 1.530.0](https://www.npmjs.com/package/lxgw-wenkai-screen-web/v/1.530.0). It covers Chinese characters and punctuation in the control panel, game scripts and music captions. ASCII letters and digits use the existing Latin faces.
 
-To refresh the font after changing game text, run these commands from the repository root with Python 3.13.
+To refresh the font after changing game text, run these commands from the repository root with Python 3.13. The script also updates the font URL in `css/styles.css` and the stylesheet URL in `index.html`. Publish all three files together so cached pages pick up the new glyphs.
 
 ```sh
 work=$(mktemp -d)
