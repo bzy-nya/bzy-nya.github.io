@@ -19,40 +19,49 @@ function initRouter() {
             components: ['topbar', 'sidebar', 'profile-card', 'links-card', 'main-content', 'home', 'footer'],
             afterEnter: async () => {
                 setHeaderNavigation('home');
+                document.title = 'Cirno Nya';
             }
         })
         
         // 博客首页：顶部导航 + 侧边栏 + 个人卡片 + 主内容 + 博客内容 + 博客导航 + 底部
         .register('/blog', {
             components: ['topbar', 'sidebar', 'profile-card', 'main-content', 'blog', 'blog-navigation', 'footer'],
-            async beforeEnter({ router }) {
-                await tryInitBlogSystem();
+            refreshComponents: ['blog'],
+            onLoading({ readyToRender }) {
+                setHeaderNavigation('blog');
+                document.title = 'Blog · Cirno Nya';
+                const system = ensureBlogSystemInstance();
+                if (system && system.posts.length === 0) {
+                    system.scheduleLoading('Fetching blog posts...', 100, readyToRender);
+                }
             },
-            async handler({ onRollback }) {
-                const snapshot = window.blogSystem.captureViewState();
-                onRollback(() => window.blogSystem.restoreViewState(snapshot));
-                await window.blogSystem.showHome();
+            async handler({ readyToRender }) {
+                const system = ensureBlogSystemInstance();
+                await system.showHome({ readyToRender });
             },
             async afterEnter() {
                 setHeaderNavigation('blog');
+                document.title = 'Blog · Cirno Nya';
             }
         })
         
         // 博客文章：顶部导航 + 侧边栏 + 个人卡片 + 主内容 + 博客内容 + 文章目录 + 底部
         .register('/post/:id', {
             components: ['topbar', 'sidebar', 'profile-card', 'main-content', 'blog', 'article-toc-card', 'footer'],
-            async beforeEnter({ router }) {
-                await tryInitBlogSystem();
+            refreshComponents: ['blog'],
+            onLoading({ readyToRender }) {
+                setHeaderNavigation('blog');
+                const system = ensureBlogSystemInstance();
+                system.scheduleLoading('Loading post...', 100, readyToRender);
             },
             async beforeLeave({ to }) {
                 if (to.config.pattern !== '/post/:id') {
                     window.blogSystem?.cleanupArticleUI();
                 }
             },
-            async handler({ params, onRollback }) {
-                const snapshot = window.blogSystem.captureViewState();
-                onRollback(() => window.blogSystem.restoreViewState(snapshot));
-                return window.blogSystem.showPost(params.id);
+            async handler({ params, readyToRender }) {
+                const system = ensureBlogSystemInstance();
+                return system.showPost(params.id, { readyToRender });
             },
             async afterEnter() {
                 setHeaderNavigation('blog');
@@ -64,6 +73,7 @@ function initRouter() {
             components: ['topbar', 'sidebar', 'profile-card', 'main-content', 'fun', 'footer'],
             afterEnter: async () => {
                 setHeaderNavigation('fun');
+                document.title = 'Fun · Cirno Nya';
             }
         })
 
@@ -789,8 +799,20 @@ function initThemeSwitcher() {
             ? savedTheme
             : getSystemTheme();
     }
+    function syncThemeColorMeta(theme) {
+        const meta = document.querySelector('meta[name="theme-color"]');
+        if (!meta) return;
+        const colors = {
+            light: '#F5A9B8',
+            dark: '#1a1a1a',
+            christmas: '#1e352f',
+            halloween: '#1b1526'
+        };
+        meta.setAttribute('content', colors[theme] || colors.light);
+    }
     function applyChristmasTheme() {
         body.setAttribute('data-theme', 'christmas');
+        syncThemeColorMeta('christmas');
         if (themeIcon) {
             themeIcon.setAttribute('href', '#px-tree');
             themeIcon.style.opacity = '1';
@@ -819,6 +841,7 @@ function initThemeSwitcher() {
         } else {
             body.removeAttribute('data-theme');
         }
+        syncThemeColorMeta(theme);
         
         // Update theme icon with gentle transition
         if (themeIcon) {
@@ -871,6 +894,48 @@ function initThemeSwitcher() {
 }
 
 const publicationsDataUrl = 'asset/data/publications.json';
+const PUBLICATION_TYPE_LABELS = {
+    conference: 'Conference',
+    journal: 'Journal',
+    submitted: 'Submitted',
+    arxiv: 'Preprint'
+};
+
+function buildPublicationBibtex(publication) {
+    if (typeof publication?.bibtex === 'string' && publication.bibtex.trim()) {
+        return publication.bibtex.trim();
+    }
+
+    const title = String(publication?.title || '').trim();
+    const venue = String(publication?.metadata?.venue || '').trim();
+    const yearMatch = venue.match(/\b(20\d{2})\b/);
+    const year = yearMatch ? yearMatch[1] : String(new Date().getFullYear());
+    const coauthors = Array.isArray(publication?.coauthors)
+        ? publication.coauthors.map((a) => a?.name).filter(Boolean)
+        : [];
+    const authors = [...coauthors, 'Can Zhou'].join(' and ');
+    const key = String(publication?.id || 'paper').replace(/[^a-z0-9]+/gi, '');
+    const entryType = publication?.metadata?.type === 'conference' ? 'inproceedings' : 'article';
+    const venueField = entryType === 'inproceedings' ? 'booktitle' : 'journal';
+    return `@${entryType}{${key}${year},\n  title={${title}},\n  author={${authors}},\n  ${venueField}={${venue || 'Manuscript'}},\n  year={${year}}\n}`;
+}
+
+async function copyTextToClipboard(text) {
+    if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return;
+    }
+
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.select();
+    document.execCommand('copy');
+    textarea.remove();
+}
 
 function createPublicationElement(publication, index) {
     if (!publication || typeof publication.title !== 'string') {
@@ -922,6 +987,8 @@ function createPublicationElement(publication, index) {
             if (typeof author?.url === 'string' && author.url) {
                 const link = document.createElement('a');
                 link.href = author.url;
+                link.target = '_blank';
+                link.rel = 'noreferrer';
                 link.textContent = name;
                 authors.appendChild(link);
             } else {
@@ -959,9 +1026,11 @@ function createPublicationElement(publication, index) {
     const type = typeof metadata.type === 'string' && /^[a-z0-9-]+$/i.test(metadata.type)
         ? metadata.type.toLowerCase()
         : 'submitted';
+    const typeLabel = PUBLICATION_TYPE_LABELS[type] || type;
     const typeMarker = document.createElement('span');
     typeMarker.className = `pub-type ${type}`;
-    typeMarker.setAttribute('aria-hidden', 'true');
+    typeMarker.title = typeLabel;
+    typeMarker.setAttribute('aria-label', typeLabel);
     meta.appendChild(typeMarker);
 
     if (typeof metadata.venue === 'string' && metadata.venue) {
@@ -977,12 +1046,62 @@ function createPublicationElement(publication, index) {
         }
         const link = document.createElement('a');
         link.href = linkData.url;
+        link.target = '_blank';
+        link.rel = 'noreferrer';
         link.textContent = linkData.label;
         meta.appendChild(link);
     });
 
+    const citeButton = document.createElement('button');
+    citeButton.type = 'button';
+    citeButton.className = 'pub-cite-btn';
+    citeButton.textContent = 'cite';
+    citeButton.title = 'Copy BibTeX';
+    let citeResetTimer = null;
+    citeButton.addEventListener('click', async (event) => {
+        event.stopPropagation();
+        try {
+            await copyTextToClipboard(buildPublicationBibtex(publication));
+            citeButton.textContent = 'copied!';
+            citeButton.classList.add('is-copied');
+            clearTimeout(citeResetTimer);
+            citeResetTimer = setTimeout(() => {
+                citeButton.textContent = 'cite';
+                citeButton.classList.remove('is-copied');
+            }, 1800);
+        } catch (error) {
+            console.error('Failed to copy BibTeX:', error);
+        }
+    });
+    meta.appendChild(citeButton);
+
     item.append(indicator, title, abstract, meta);
     return item;
+}
+
+function createPublicationLegend(publications) {
+    const presentTypes = [...new Set(
+        publications
+            .map((pub) => String(pub?.metadata?.type || '').toLowerCase())
+            .filter((type) => type in PUBLICATION_TYPE_LABELS)
+    )];
+    if (!presentTypes.length) return null;
+
+    const legend = document.createElement('div');
+    legend.className = 'pub-legend';
+    legend.setAttribute('aria-label', 'Publication types');
+
+    presentTypes.forEach((type) => {
+        const entry = document.createElement('span');
+        entry.className = 'pub-legend-item';
+        const dot = document.createElement('span');
+        dot.className = `pub-type ${type}`;
+        dot.setAttribute('aria-hidden', 'true');
+        entry.append(dot, document.createTextNode(PUBLICATION_TYPE_LABELS[type]));
+        legend.appendChild(entry);
+    });
+
+    return legend;
 }
 
 async function loadPublications() {
@@ -1007,7 +1126,9 @@ async function loadPublications() {
             throw new Error('No valid publication metadata was found');
         }
 
-        publicationList.replaceChildren(...elements);
+        const legend = createPublicationLegend(publications);
+        const nodes = legend ? [legend, ...elements] : elements;
+        publicationList.replaceChildren(...nodes);
         initPublicationExpand(publicationList);
     } catch (error) {
         console.error('Failed to render publications:', error);

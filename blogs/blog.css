@@ -897,6 +897,16 @@
     width: auto;
 }
 
+.surface-blog-state {
+    transition: opacity 0.1s ease, transform 0.1s ease;
+}
+
+.surface-blog-state.is-fading-out {
+    opacity: 0;
+    transform: translateY(-8px);
+    pointer-events: none;
+}
+
 .loading-container .icon {
     animation: gentleFloat 2s ease-in-out infinite;
 }

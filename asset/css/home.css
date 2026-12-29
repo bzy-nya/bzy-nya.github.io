@@ -407,10 +407,51 @@
     flex-wrap: wrap;
 }
 
-#home .home-item-meta a:hover {
+#home .home-item-meta a:hover,
+#home .home-item-meta .pub-cite-btn:hover {
     color: var(--secondary);
     background: rgba(255, 255, 255, 0.1);
     text-decoration: none;
+}
+
+#home .home-item-meta .pub-cite-btn {
+    padding: 0;
+    border: 0;
+    border-bottom: 1px dashed var(--accent);
+    background: transparent;
+    color: var(--accent);
+    font: inherit;
+    line-height: inherit;
+    cursor: pointer;
+    transition: color 0.25s ease, border-color 0.25s ease, background-color 0.25s ease;
+}
+
+#home .home-item-meta .pub-cite-btn.is-copied {
+    color: var(--secondary);
+    border-bottom-color: var(--secondary);
+}
+
+#home .pub-legend {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin: -6px 0 10px;
+    font-size: 12px;
+    color: var(--text-soft);
+}
+
+#home .pub-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+#home .pub-legend-item .pub-type {
+    width: 10px;
+    height: 10px;
+    margin-right: 0;
 }
 
 #home .home-item.publication .expand-indicator {

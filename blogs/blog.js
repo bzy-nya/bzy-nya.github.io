@@ -9,10 +9,138 @@ class BlogSystem {
         this.isLoading = false;
         this.tocObserver = null;
         this.tocPositionHandler = null;
+        this.loadingTimer = null;
+        this.loadingVisible = false;
+        this.markedInitialized = false;
+        this.loadedAssets = new Map();
+        this.markdownDepsPromise = null;
+        this.prismDepsPromise = null;
         
-        // 初始化 marked.js 配置
-        this.initMarked();
+        // 若 marked 已提前加载则立即初始化，否则在进入博客时按需加载
+        if (typeof marked !== 'undefined') {
+            this.initMarked();
+        }
         this.initInlineCodeSelection();
+    }
+
+    loadScriptOnce(src) {
+        if (this.loadedAssets.has(src)) {
+            return this.loadedAssets.get(src);
+        }
+
+        const existing = document.querySelector(`script[src="${src}"]`);
+        if (existing?.dataset.loaded === 'true') {
+            const resolved = Promise.resolve();
+            this.loadedAssets.set(src, resolved);
+            return resolved;
+        }
+
+        const promise = new Promise((resolve, reject) => {
+            const script = existing || document.createElement('script');
+            script.src = src;
+            script.async = false;
+            script.addEventListener('load', () => {
+                script.dataset.loaded = 'true';
+                resolve();
+            }, { once: true });
+            script.addEventListener('error', () => {
+                this.loadedAssets.delete(src);
+                reject(new Error(`Failed to load script: ${src}`));
+            }, { once: true });
+
+            if (!existing) {
+                document.head.appendChild(script);
+            }
+        });
+
+        this.loadedAssets.set(src, promise);
+        return promise;
+    }
+
+    loadStylesheetOnce(href) {
+        if (this.loadedAssets.has(href)) {
+            return this.loadedAssets.get(href);
+        }
+
+        const existing = document.querySelector(`link[rel="stylesheet"][href="${href}"]`);
+        if (existing) {
+            const resolved = Promise.resolve();
+            this.loadedAssets.set(href, resolved);
+            return resolved;
+        }
+
+        const promise = new Promise((resolve, reject) => {
+            const link = document.createElement('link');
+            link.rel = 'stylesheet';
+            link.href = href;
+            link.addEventListener('load', () => resolve(), { once: true });
+            link.addEventListener('error', () => {
+                this.loadedAssets.delete(href);
+                reject(new Error(`Failed to load stylesheet: ${href}`));
+            }, { once: true });
+            document.head.appendChild(link);
+        });
+
+        this.loadedAssets.set(href, promise);
+        return promise;
+    }
+
+    ensureMarkdownDeps() {
+        if (this.markedInitialized && typeof marked !== 'undefined') {
+            return Promise.resolve();
+        }
+
+        if (!this.markdownDepsPromise) {
+            this.markdownDepsPromise = (async () => {
+                if (typeof marked === 'undefined') {
+                    await this.loadScriptOnce('https://cdn.jsdelivr.net/npm/marked@11.1.1/marked.min.js');
+                }
+                await Promise.all([
+                    this.loadScriptOnce('blogs/marked_video_extension.js'),
+                    this.loadScriptOnce('blogs/marked_align_extension.js')
+                ]);
+                this.initMarked();
+            })().catch((error) => {
+                this.markdownDepsPromise = null;
+                throw error;
+            });
+        }
+
+        return this.markdownDepsPromise;
+    }
+
+    ensurePrismDeps() {
+        if (!this.prismDepsPromise) {
+            this.prismDepsPromise = (async () => {
+                window.Prism = window.Prism || {};
+                window.Prism.manual = true;
+
+                const prismBase = 'https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0';
+                const cssPromise = this.loadStylesheetOnce(`${prismBase}/themes/prism-tomorrow.min.css`);
+                await this.loadScriptOnce(`${prismBase}/components/prism-core.min.js`);
+                await Promise.all([
+                    this.loadScriptOnce(`${prismBase}/plugins/autoloader/prism-autoloader.min.js`),
+                    this.loadScriptOnce(`${prismBase}/plugins/toolbar/prism-toolbar.min.js`)
+                ]);
+                await Promise.all([
+                    this.loadScriptOnce(`${prismBase}/plugins/show-language/prism-show-language.min.js`),
+                    this.loadScriptOnce(`${prismBase}/plugins/copy-to-clipboard/prism-copy-to-clipboard.min.js`),
+                    cssPromise
+                ]);
+            })().catch((error) => {
+                this.prismDepsPromise = null;
+                console.warn('[Blog] Prism dependencies failed to load:', error);
+            });
+        }
+
+        return this.prismDepsPromise;
+    }
+
+    ensureRenderDependencies() {
+        return Promise.all([
+            this.ensureMarkdownDeps(),
+            this.ensurePrismDeps()
+        ]);
     }
 
     announceVisualUpdate(...roots) {
@@ -27,6 +155,10 @@ class BlogSystem {
      * 初始化 Marked.js 配置
      */
     initMarked() {
+        if (this.markedInitialized || typeof marked === 'undefined') {
+            return;
+        }
+        this.markedInitialized = true;
         if (typeof marked !== 'undefined') {
             // 配置renderer来处理表格对齐
             const renderer = new marked.Renderer();
@@ -190,15 +322,23 @@ class BlogSystem {
     /**
      * 显示博客首页 - 供组件路由器调用
      */
-    async showHome() {        
+    async showHome({ readyToRender = Promise.resolve() } = {}) {        
         this.cleanupArticleUI({ clearMarkup: true });
 
-        // 如果数据没有加载，先加载
-        if (!this.posts || this.posts.length === 0) {
-            await this.loadPosts();
-        }
+        // 后台预加载 Markdown / Prism 依赖，不阻塞文章列表
+        this.ensureRenderDependencies().catch((error) => {
+            console.warn('[Blog] Prefetching blog dependencies failed:', error);
+        });
+
+        // 拉取数据与组件淡出/滚回顶部并行执行，避免滚动位置跳动或闪烁
+        const loadTask = (!this.posts || this.posts.length === 0)
+            ? this.loadPosts()
+            : Promise.resolve();
+
+        await Promise.all([loadTask, readyToRender]);
         
-        // 显示博客列表
+        // 加载完成后让 loading 猫猫淡出（若未出现则跳过），再渲染文章列表
+        await this.fadeOutLoading();
         this.showBlogList();
     }
 
@@ -284,7 +424,11 @@ class BlogSystem {
     /**
      * 显示单篇博客文章
      */
-    async showPost(postId) {
+    async showPost(postId, { readyToRender = Promise.resolve() } = {}) {
+        if (!this.posts || this.posts.length === 0) {
+            await this.loadPosts();
+        }
+
         const post = this.postsById.get(postId);
         if (!post) {
             console.error('Post not found:', postId);
@@ -295,7 +439,10 @@ class BlogSystem {
         this.isLoading = true;
 
         try {
-            const response = await fetch(`blogs/posts/${post.file}`);
+            const [response] = await Promise.all([
+                fetch(`blogs/posts/${post.file}`),
+                this.ensureRenderDependencies()
+            ]);
             if (response.status === 404) {
                 this.redirectToNotFound();
                 return false;
@@ -309,9 +456,11 @@ class BlogSystem {
 
             markdown = this.preprocessExtensions(markdown, postId);
 
-            const html = marked ? marked.parse(markdown) : markdown;
+            const html = typeof marked !== 'undefined' ? marked.parse(markdown) : markdown;
             const result = this.generateTableOfContents(html);
 
+            await readyToRender;
+            await this.fadeOutLoading();
             this.renderPostView(post, result.html);
             this.currentPost = post;
 
@@ -324,7 +473,10 @@ class BlogSystem {
 
         } catch (error) {
             console.error('Failed to load post:', error);
-            return false;
+            await readyToRender;
+            await this.fadeOutLoading();
+            this.showError('Failed to load the blog post. Please try again.');
+            return true;
         } finally {
             this.isLoading = false;
         }
@@ -374,6 +526,11 @@ class BlogSystem {
      * 渲染文章视图
      */
     renderPostView(post, content) {
+        this.cancelLoading();
+        this.loadingVisible = false;
+        if (post?.title) {
+            document.title = `${post.title} · Cirno Nya`;
+        }
         const blogContainer = document.querySelector('#blog');
         if (!blogContainer) {
             console.error('[Blog] Blog container not found!');
@@ -434,6 +591,8 @@ class BlogSystem {
      * 显示博客列表
      */
     showBlogList() {
+        this.cancelLoading();
+        this.loadingVisible = false;
         const blogContainer = document.querySelector('#blog');
         if (!blogContainer) return;
 
@@ -454,19 +613,48 @@ class BlogSystem {
     }
 
     /**
+     * 延迟显示加载状态猫猫，避免快速加载时闪烁或卡顿
+     */
+    scheduleLoading(message = 'Loading post...', delayMs = 100, readyToRender = Promise.resolve()) {
+        this.cancelLoading();
+        this.loadingVisible = false;
+        const token = Symbol('loading');
+        this.loadingToken = token;
+
+        Promise.resolve(readyToRender).then(() => {
+            if (this.loadingToken !== token) return;
+            this.loadingTimer = setTimeout(() => {
+                if (this.loadingToken !== token) return;
+                this.loadingTimer = null;
+                this.showLoading(message);
+            }, delayMs);
+        });
+    }
+
+    cancelLoading() {
+        this.loadingToken = null;
+        if (this.loadingTimer !== null) {
+            clearTimeout(this.loadingTimer);
+            this.loadingTimer = null;
+        }
+    }
+
+    /**
      * 显示加载状态
      */
-    showLoading() {
+    showLoading(message = 'Loading post...') {
+        this.cancelLoading();
         this.cleanupArticleUI({ clearMarkup: true });
 
         const blogContainer = document.querySelector('#blog');
         if (!blogContainer) return;
 
+        this.loadingVisible = true;
         blogContainer.innerHTML = `
             <section class="section home-surface surface-blog-state">
                 <div class="loading-container blog-state-message">
                     <svg class="icon large" aria-hidden="true"><use href="#px-cat"/></svg>
-                    <p class="blog-state-title">Loading post...</p>
+                    <p class="blog-state-title">${message}</p>
                 </div>
             </section>
         `;
@@ -474,9 +662,34 @@ class BlogSystem {
     }
 
     /**
+     * 淡出加载状态猫猫
+     */
+    async fadeOutLoading() {
+        this.cancelLoading();
+        if (!this.loadingVisible) {
+            return;
+        }
+        this.loadingVisible = false;
+
+        const loadingCard = document.querySelector('#blog > .surface-blog-state');
+        if (!loadingCard || !loadingCard.querySelector('.loading-container')) {
+            return;
+        }
+
+        if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+            return;
+        }
+
+        loadingCard.classList.add('is-fading-out');
+        await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+
+    /**
      * 显示错误信息
      */
     showError(message) {
+        this.cancelLoading();
+        this.loadingVisible = false;
         this.cleanupArticleUI({ clearMarkup: true });
 
         const blogContainer = document.querySelector('#blog');
@@ -1016,6 +1229,10 @@ class BlogSystem {
      * 初始化博客系统
      */
     async init() {
+        // 进入博客时后台预加载 Markdown / Prism 依赖，不阻塞文章列表首屏
+        this.ensureRenderDependencies().catch((error) => {
+            console.warn('[Blog] Prefetching blog dependencies failed:', error);
+        });
         await this.loadPosts();
     }
 }
@@ -1024,15 +1241,24 @@ class BlogSystem {
 let blogSystem = null;
 let blogSystemInitPromise = null;
 
+// 同步获取或创建博客系统实例（不阻塞 loading 视图显示）
+function ensureBlogSystemInstance() {
+    if (!blogSystem) {
+        blogSystem = new BlogSystem();
+        window.blogSystem = blogSystem;
+    }
+    return blogSystem;
+}
+
 // 初始化函数
 async function tryInitBlogSystem() {
-    if (blogSystem) return blogSystem;
+    if (blogSystem && blogSystem.posts.length > 0) return blogSystem;
     
     if (!blogSystemInitPromise) {
         blogSystemInitPromise = (async () => {
             try {
-                blogSystem = new BlogSystem();
-                await blogSystem.init();
+                const system = ensureBlogSystemInstance();
+                await system.init();
             } catch (error) {
                 console.error('[Blog] Failed to initialize blog system:', error);
                 blogSystem = null;

@@ -44,7 +44,9 @@ class ComponentRouter {
         return {
             pattern,
             components: config.components || [],
+            refreshComponents: config.refreshComponents || [],
             handler: config.handler || null,
+            onLoading: config.onLoading || null,
             beforeEnter: config.beforeEnter || null,
             afterEnter: config.afterEnter || null,
             beforeLeave: config.beforeLeave || null,
@@ -199,6 +201,45 @@ class ComponentRouter {
         };
         
         try {
+            if (config.onLoading) {
+                if (this.currentRoute?.config.beforeLeave) {
+                    this.assertTransitionResult(await this.currentRoute.config.beforeLeave({
+                        from: this.currentRoute,
+                        to: { config, params, path },
+                        router: this,
+                        onRollback: context.onRollback
+                    }), 'beforeLeave');
+                }
+
+                let resolveReadyToRender;
+                context.readyToRender = new Promise((resolve) => {
+                    resolveReadyToRender = resolve;
+                });
+
+                await config.onLoading(context);
+
+                const switchPromise = this.switchComponents(config.components, {
+                    resetScroll: Boolean(options.resetScroll),
+                    refreshComponents: config.refreshComponents,
+                    onReadyToRender: resolveReadyToRender
+                });
+                const loadPromise = (async () => {
+                    if (config.beforeEnter) {
+                        this.assertTransitionResult(await config.beforeEnter(context), 'beforeEnter');
+                    }
+                    if (config.handler) {
+                        this.assertTransitionResult(await config.handler(context), 'handler');
+                    }
+                })();
+
+                await Promise.all([switchPromise, loadPromise]);
+
+                if (config.afterEnter) {
+                    this.assertTransitionResult(await config.afterEnter(context), 'afterEnter');
+                }
+                return true;
+            }
+
             // 先准备目标路由。准备失败时，当前页面仍保持可见。
             if (config.beforeEnter) {
                 this.assertTransitionResult(await config.beforeEnter(context), 'beforeEnter');
@@ -283,19 +324,27 @@ class ComponentRouter {
     /**
      * 切换组件显示状态 - 统一动画管理
      */
-    async switchComponents(targetComponents, { resetScroll = false } = {}) {
+    async switchComponents(targetComponents, { resetScroll = false, refreshComponents = [], onReadyToRender = null } = {}) {
+        const refreshSet = new Set(
+            refreshComponents.filter((c) => this.activeComponents.has(c) && targetComponents.includes(c))
+        );
         // 找出需要隐藏和显示的组件
-        const toHide = Array.from(this.activeComponents).filter(c => !targetComponents.includes(c));
-        const toShow = targetComponents.filter(c => !this.activeComponents.has(c));
+        const toHide = Array.from(this.activeComponents).filter(c => !targetComponents.includes(c) || refreshSet.has(c));
+        const toShow = targetComponents.filter(c => !this.activeComponents.has(c) || refreshSet.has(c));
         
+        if (resetScroll) {
+            const behavior = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+                ? 'auto'
+                : 'smooth';
+            this.scrollToTop(behavior);
+        }
+
         // 隐藏组件 - 统一淡出动画
         if (toHide.length > 0) {
             await this.hideComponents(toHide);
         }
 
-        if (resetScroll) {
-            this.scrollToTop('auto');
-        }
+        onReadyToRender?.();
         
         // 显示组件 - 统一淡入动画
         if (toShow.length > 0) {

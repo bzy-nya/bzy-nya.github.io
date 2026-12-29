@@ -37,7 +37,8 @@
             "url": "https://arxiv.org/pdf/2612.31093"
           }
         ]
-      }
+      },
+      "bibtex": "@article{liu2026exact,\n  title={Exact Local Sampling from Coupling Independence},\n  author={Liu, Hongyang and Wang, Chunyang and Yin, Yitong and Zhou, Can},\n  journal={arXiv preprint arXiv:2612.31093},\n  year={2026}\n}"
     },
     {
       "id": "counting-lovasz-local-lemma",
@@ -77,7 +78,8 @@
             "url": "https://arxiv.org/pdf/2608.08616"
           }
         ]
-      }
+      },
+      "bibtex": "@article{liu2026counting,\n  title={A Counting Lov{\\'a}sz Local Lemma},\n  author={Liu, Hongyang and Wang, Chunyang and Yin, Yitong and Zhang, Yiyao and Zhou, Can},\n  journal={arXiv preprint arXiv:2608.08616},\n  year={2026}\n}"
     },
     {
       "id": "cftp-q-colorings",
@@ -116,7 +118,8 @@
             "url": "asset/pdf/icalp26.pdf"
           }
         ]
-      }
+      },
+      "bibtex": "@inproceedings{ding2026tight,\n  title={Tight Bounds for Sampling $q$-Colorings via Coupling from the Past},\n  author={Ding, Tianxing and Liu, Hongyang and Yin, Yitong and Zhou, Can},\n  booktitle={ICALP},\n  year={2026},\n  eprint={2511.04982}\n}"
     }
   ]
 }
