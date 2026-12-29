@@ -65,13 +65,19 @@ const WATER_SHADER = {
           // Refract the reflected scene at each crest. No emissive ring.
           vec2 lake = vW.xz - vec2(0., uScroll);
           vec2 px = dFdx(lake), py = dFdy(lake);
-          float slope = 0.;
+          float slope = 0., liftLight = 0.;
           for (int i = 0; i < 8; i++) {
             vec4 r = uRipples[i];
             float age = uTime - r.z;
             if (age <= 0. || age > 1.8) continue;
             vec2 dv = lake - r.xy;
             float d = length(dv);
+            // Glow through the water around the lily as the fairy lifts off.
+            // Overlapping wakes should be no brighter than one takeoff.
+            if (r.w > .5 && age < .85 && d < 24.) {
+              float fade = smoothstep(0., .14, age) * (1. - smoothstep(.19, .85, age));
+              liftLight = max(liftLight, fade * exp(-.012 * d*d));
+            }
             float front = d - age * 17.;
             if (front > 5. || front < -14.) continue;
             vec2 axis = dv / max(.3,d);
@@ -80,7 +86,7 @@ const WATER_SHADER = {
             float packet = smoothstep(-14., -2., front) * (1. - smoothstep(.5, 5., front));
             float damping = smoothstep(0., .09, age) * exp(-age*1.5) * (1. - smoothstep(1.,1.8,age));
             float aa = 1. - smoothstep(.65, 2.8, band * (.98 - .072 * front));
-            float ripple = r.w * packet * damping * aa * sin(phase);
+            float ripple = mix(.074, .17, r.w) * packet * damping * aa * sin(phase);
             slope += ripple;
             n.xz += axis * ripple;
           }
@@ -101,6 +107,7 @@ const WATER_SHADER = {
           // face folds down into the deeper tint of the lake.
           col = mix(col, vec3(.32,.43,.58), clamp(slope*1.35,0.,.20));
           col = mix(col, uTint*.42, clamp(-slope*3.,0.,.42));
+          col += vec3(.018,.075,.126) * liftLight * (.55 + .45 * smoothstep(-.1,.12,n.z + .36*n.x));
           vec3 L = normalize(uMoonDir); vec3 Hh = normalize(L + V);
           float nh = max(dot(n, Hh), 0.0);
           float dist = length(cameraPosition - vW);
@@ -301,7 +308,8 @@ export default {
                 const zs = ray.z - D.z;
                 if (Math.abs(ray.x - channel(zs)) > 51) continue;
                 if (name === 'rise') riseStar(st, D, ray.x, ray.z);
-                st.water.material.uniforms.uRipples.value[st.ripple++ % 8].set(ray.x, zs, D.f / 60, landing ? .074 : .17);
+                // xy lake coordinates, z birth time, w fairy takeoff flag.
+                st.water.material.uniforms.uRipples.value[st.ripple++ % 8].set(ray.x, zs, D.f / 60, landing ? 0 : 1);
                 // Lift a few droplets from the pad. They travel with the
                 // water and fall back under gravity within half a second.
                 if (!landing) for (let i = -2; i <= 2; i++) {

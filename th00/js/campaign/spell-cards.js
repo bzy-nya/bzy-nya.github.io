@@ -5,6 +5,7 @@ import { BOSSES, spellName } from './stages.js';
 import { CAST, STAGE_INFO } from './story.js';
 import { HAN } from './typography.js';
 import { DIFFS, lettering } from './menu-lettering.js';
+import { listWindow, repeatRow, scrollStep } from './menu-list.js';
 
 let number = 0;
 export const CARD_PAGES = Object.entries(STAGE_INFO).map(([stage, info]) => {
@@ -43,13 +44,7 @@ function moveCard(m, direction, wrap) {
     const outside = next < 0 || next >= count;
     if (outside && !wrap) return;
     m.cardIndex = (next + count) % count;
-    // Leave two rows of context ahead of the cursor. Jump directly to
-    // the opposite end on a tap, but stop at the edge on a held key.
-    const top = Math.max(m.cardIndex - VISIBLE + 3, Math.min(m.cardTop, m.cardIndex - 2));
-    m.cardTop = Math.max(0, Math.min(count - VISIBLE, top));
-    if (outside || m.cardIndex < m.cardScroll || m.cardIndex >= m.cardScroll + VISIBLE) {
-        m.cardScroll = m.cardTop;
-    }
+    [m.cardTop, m.cardScroll] = listWindow(m.cardIndex, count, VISIBLE, m.cardTop, m.cardScroll);
     return 'select';
 }
 
@@ -68,11 +63,10 @@ export function tickCards(m, direction) {
     if (!direction || direction !== m.cardDirection) m.cardHeld = 0;
     m.cardDirection = direction;
     let action;
-    if (direction && ++m.cardHeld >= 18 && (m.cardHeld - 18) % 5 === 0) {
+    if (direction && repeatRow(++m.cardHeld)) {
         action = moveCard(m, direction, false);
     }
-    const delta = m.cardTop - m.cardScroll;
-    m.cardScroll = Math.abs(delta) < .01 ? m.cardTop : m.cardScroll + delta * .34;
+    m.cardScroll = scrollStep(m.cardScroll, m.cardTop);
     return action;
 }
 

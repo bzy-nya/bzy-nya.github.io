@@ -18,6 +18,10 @@ const PI = Math.PI;
 const TAU = PI * 2;
 const DOWN = PI / 2;
 
+// All six midbosses share the finale's health, including in Spell Cards.
+const MID_NON = { kind: 'non', hp: 1300 };
+const MID_SPELL = { kind: 'spell', hp: 1700, highRankHp: [1560, 1680] };
+
 export function spellName(phase, difficulty = 1) {
     return phase?.names?.[difficulty] || phase?.name || '';
 }
@@ -309,6 +313,7 @@ const S1 = [
     ['a1', 4, 0, a => rippleFile(a, 'left', 'blue')],
     ['a1', 8, 0, a => lakeKeeper(a)],
     ['a1', 12, 0, a => rippleFile(a, 'right', 'red')],
+    ['a1', 14, 0, a => rippleFile(a, 'left', 'green', 5)],
     ['a2', 0, 0, api => {
         for (const sign of [-1, 1]) {
             const x = W / 2 + sign * 150;
@@ -332,13 +337,13 @@ const S1 = [
     ['a2', 12, 0, starBanks],
     ['b', 0, 0, a => phrase(a, 'lake', 1, 1)],
     ['b', 2, 0, a => shoreSweep(a, 1)],
-    ['b', 4, 0, a => lakeCrest(a, 'red', every(3, (e, c) => {
+    ['b', 3, 0, a => lakeCrest(a, 'red', every(3, (e, c) => {
         fanLines(c.F, e.x, e.y, dv(c.d, 1, 3, 3, 5), c.aim(e.x, e.y), 0.62, 2, 2.35, 3.55, 'rice', 'red');
         c.sfx('tan');
     }, { start: 2, count: 2 }))],
-    ['b', 8, 0, a => lakeKeeper(a, true)],
-    ['b', 12, 0, a => rippleFile(a, 'left', 'green', 5)],
-    ['b', 13, 0, a => shoreSweep(a, -1)],
+    // Let the moon fairy complete her ascent just before Ruri descends.
+    ['b', 3, 2, a => lakeKeeper(a, true)],
+    ['b', 5, 0, a => shoreSweep(a, -1)],
     ['midboss', 0, 0, a => a.midboss('ruri')],
     ['c', 0, 0, api => {
         for (const sign of [-1, 1]) {
@@ -379,7 +384,7 @@ export const BOSSES = {
         name: '星萤 露璃',
         midboss: [
             {
-                kind: 'non', hp: 235, highRankHp: [510, 590], time: 18,
+                ...MID_NON, time: 18,
                 init: b => bossMoveTo(b, W / 2, 150, 50),
                 think: all(every(2, (b, a, v) => {
                     blossom(a, b, 5, DOWN + v * PI / 9, 2.97, 'white', 'blue');
@@ -387,8 +392,8 @@ export const BOSSES = {
                 }, { start: 2 }), every(4, skimmer, { start: 1 }))
             },
             {
-                kind: 'spell', name: '星符「迷子的流星」',
-                names: ['星符「迷子的流星」', '星符「迷子的流星」', '陨符「迷途星雨」', '陨符「迷途星雨」'], hp: 465, highRankHp: [945, 1070], time: 24, bonus: 300000,
+                ...MID_SPELL, name: '星符「迷子的流星」',
+                names: ['星符「迷子的流星」', '星符「迷子的流星」', '陨符「迷途星雨」', '陨符「迷途星雨」'], time: 24, bonus: 300000,
                 init: b => bossMoveTo(b, W / 2, 140, 40),
                 think: every(1, (b, a, v) => {
                     const n = 4 + a.d * 2;
@@ -822,13 +827,13 @@ const S2W = [
 BOSSES.ruriko = {
     id: 'ruriko', name: '宵镜 琉璃子',
     midboss: [
-        { kind: 'non', hp: 410, highRankHp: [830, 970], time: 18, init: b => bossMoveTo(b, W / 2, 150, 50),
+        { ...MID_NON, time: 18, init: b => bossMoveTo(b, W / 2, 150, 50),
             think: all(every(1, (b, a, v) => {
                 // Leave four beats for the reflected half of the fan.
                 if (v % 16 < dv(a.d, 8, 9, 8, 8)) foldedSpectrum(b, a, v);
             }, { unit: 'half', start: 4 }), every(4, parhelia, { start: 1 })) },
-        { kind: 'spell', name: '镜符「七色的迷宫」',
-            names: ['镜符「七色的迷宫」', '镜符「七色的迷宫」', '万镜「七彩迷城」', '万镜「七彩迷城」'], hp: 675, highRankHp: [1320, 1490], time: 26, bonus: 400000,
+        { ...MID_SPELL, name: '镜符「七色的迷宫」',
+            names: ['镜符「七色的迷宫」', '镜符「七色的迷宫」', '万镜「七彩迷城」', '万镜「七彩迷城」'], time: 26, bonus: 400000,
             init: b => bossMoveTo(b, W / 2, 140, 40),
             think: all(every(2, (b, a, v) => {
                 const n = 3 + a.d;
@@ -1274,11 +1279,11 @@ function minuteHand(b, a, v) {
 BOSSES.souma = {
     id: 'souma', name: '刻轮 苍真',
     midboss: [
-        { kind: 'non', hp: 665, highRankHp: [945, 1085], time: 20, init: b => bossMoveTo(b, W / 2, 150, 50),
+        { ...MID_NON, time: 20, init: b => bossMoveTo(b, W / 2, 150, 50),
             think: all(every(1, escapement, { start: 2 }), every(2, minuteHand, { start: 3 }),
                 every(4, (b, a) => answer(b, a, 'ball', 'blue'), { start: 2 })) },
-        { kind: 'spell', name: '机符「校准的齿轮」',
-            names: ['机符「校准的齿轮」', '机符「校准的齿轮」', '天机「黄铜咬合」', '天机「黄铜咬合」'], hp: 940, highRankHp: [1360, 1520], time: 26, bonus: 500000,
+        { ...MID_SPELL, name: '机符「校准的齿轮」',
+            names: ['机符「校准的齿轮」', '机符「校准的齿轮」', '天机「黄铜咬合」', '天机「黄铜咬合」'], time: 26, bonus: 500000,
             init: b => bossMoveTo(b, W / 2, 150, 40),
             think: all(every(1, orrery, { start: 2 }), every(2, minuteHand, { start: 2 }),
                 every(4, (b, a) => answer(b, a, 'ball', 'red'), { start: 4 })) }
@@ -1771,8 +1776,7 @@ BOSSES.akane = {
     name: '天织 茜',
     midboss: [
         {
-            kind: 'non',
-            hp: 1100,
+            ...MID_NON,
             time: 20,
             init: (b) => bossMoveTo(b, 300, 150),
             think: every(1, (b, a, v) => {
@@ -1782,10 +1786,9 @@ BOSSES.akane = {
             }, { unit: 'half', start: 4 })
         },
         {
-            kind: 'spell',
+            ...MID_SPELL,
             name: '织符「经纬的星丝」',
             names: ['织符「经纬的星丝」', '织符「经纬的星丝」', '天织「星纬天罗」', '天织「星纬天罗」'],
-            hp: 1400,
             time: 28,
             bonus: 600000,
             init: (b) => bossMoveTo(b, 300, 140, 40),
@@ -2228,8 +2231,7 @@ BOSSES.yura = {
     name: '蚀星 幽罗',
     midboss: [
         {
-            kind: 'non',
-            hp: 1200,
+            ...MID_NON,
             time: 20,
             init: (b) => bossMoveTo(b, 300, 150),
             think: all(
@@ -2239,10 +2241,9 @@ BOSSES.yura = {
             )
         },
         {
-            kind: 'spell',
+            ...MID_SPELL,
             name: '蚀符「吞日的黑冠」',
             names: ['蚀符「吞日的黑冠」', '蚀符「吞日的黑冠」', '日蚀「黑冠噬日」', '日蚀「黑冠噬日」'],
-            hp: 1500,
             time: 28,
             bonus: 700000,
             init: (b, a) => {
@@ -2733,13 +2734,12 @@ BOSSES.sorane = {
     id: 'sorane',
     name: '星御 穹音',
     midboss: [
-        { kind: 'non', hp: 1300, time: 22, init: (b) => bossMoveTo(b, 300, 150),
+        { ...MID_NON, time: 22, init: (b) => bossMoveTo(b, 300, 150),
             think: all(every(1, chord, { start: 3 }), every(4, (b, a, v) => starfall(a, v), { start: 2 })) },
         {
-            kind: 'spell',
+            ...MID_SPELL,
             name: '星律「天球的和弦」',
             names: ['星律「天球的和弦」', '星律「天球的和弦」', '天律「群星共振」', '天律「群星共振」'],
-            hp: 1700, highRankHp: [1560, 1680],
             time: 30,
             bonus: 800000,
             init: (b) => bossMoveTo(b, 300, 150, 40),

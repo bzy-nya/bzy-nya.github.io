@@ -131,8 +131,6 @@ function paint(R) {
             text(g, english, 412, y, 'italic 18px Georgia,serif', on ? GOLD : '#93a4c7', 'right');
         }
     }
-    text(g, (confirm ? '← → 选择' : '↑ ↓ 选择') + '　 Z / Enter 确定　 Esc ' + (confirm ? '取消' : '继续'),
-        300, 578, '14px ' + HAN, '#e1e7fc');
     g.restore();
 }
 

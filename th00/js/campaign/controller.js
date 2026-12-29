@@ -131,6 +131,12 @@ function goBack(R) {
 // ---------------------------------------------------------------------------
 // Menus
 // ---------------------------------------------------------------------------
+function heldDirection(R) {
+    const up = R.keys[KEYS.up] || R.keys[KEYS.w] || R.gamepad?.buttons[12]?.pressed;
+    const down = R.keys[KEYS.down] || R.keys[KEYS.s] || R.gamepad?.buttons[13]?.pressed;
+    return Number(!!down) - Number(!!up);
+}
+
 function menuTick(R, code, point) {
     const m = R.menu;
     if (code === undefined) m.t++;
@@ -142,7 +148,8 @@ function menuTick(R, code, point) {
     const ok = hit(KEYS.z) || hit(KEYS.enter);
     if (hit(KEYS.x) && parentMenu[R.state]) return goBack(R);
     if (R.state === 'music') {
-        if (roomInput(R, code, point) === 'back') return goBack(R);
+        const direction = code === undefined && !point ? heldDirection(R) : 0;
+        if (roomInput(R, code, point, direction) === 'back') return goBack(R);
         return;
     }
     if (R.state === 'spellsel' || R.state === 'cardResult') {
@@ -150,9 +157,7 @@ function menuTick(R, code, point) {
         let action;
         if (R.state === 'spellsel') {
             if (code === undefined && !point) {
-                const heldUp = R.keys[KEYS.up] || R.keys[KEYS.w] || R.gamepad?.buttons[12]?.pressed;
-                const heldDown = R.keys[KEYS.down] || R.keys[KEYS.s] || R.gamepad?.buttons[13]?.pressed;
-                action = tickCards(m, Number(!!heldDown) - Number(!!heldUp));
+                action = tickCards(m, heldDirection(R));
             }
             action ??= cardInput(m, keys, point);
         } else action = resultInput(R.run, keys, point);

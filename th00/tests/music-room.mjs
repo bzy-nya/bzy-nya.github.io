@@ -32,7 +32,16 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 const R = {};
 const key = code => roomInput(R, code);
 const click = (x, y) => roomInput(R, undefined, { x, y });
-const select = i => click(200, 94 + 26 * i);
+const wheel = rows => roomInput(R, null, { phase: 'wheel', rows });
+const tick = (frames, direction = 0) => {
+    for (let i = 0; i < frames; i++) roomInput(R, undefined, undefined, direction);
+};
+const select = i => {
+    if (i < R.room.top) wheel(i - R.room.top);
+    if (i >= R.room.top + 13) wheel(i - R.room.top - 12);
+    tick(20);
+    click(200, 108 + 32 * (i - R.room.scroll));
+};
 assert.equal(cues.at(-1).id, 'playerScore');
 assert.equal(A.cues.playerScore.file, TH00_ASSET_PATHS.music.playerScore);
 assert.equal(A.cues.playerScore.title, "Player's Score");
@@ -45,25 +54,49 @@ assert.equal(starts.length, 1);
 assert.ok(music.playback().position < A.cues.title.loopEndSec);
 key(38);
 assert.equal(R.room.cursor, cues.length - 1);
+assert.equal(R.room.scroll, 3);
 assert.equal(music.currentTrackId(), 'title');
-key(40); key(40); key(90);
+key(40);
+assert.equal(R.room.scroll, 0);
+key(40);
+tick(17, 1);
+assert.equal(R.room.cursor, 1);
+tick(1, 1);
+assert.equal(R.room.cursor, 2);
+tick(120, 1);
+assert.deepEqual([R.room.cursor, R.room.scroll], [15, 3]);
+tick(120, -1);
+assert.deepEqual([R.room.cursor, R.room.scroll], [0, 0]);
+click(580, 492);
+tick(20);
+assert.equal(R.room.scroll, 1);
+click(580, 108);
+tick(20);
+assert.equal(R.room.scroll, 0);
+assert.equal(starts.length, 1, 'Browsing does not start another track');
+wheel(3);
+tick(1);
+assert.ok(R.room.scroll > 1 && R.room.scroll < 2);
+click(200, 108); // Select the row under the pointer during the slide.
 await settle();
 assert.deepEqual(starts.at(-1), { id: 'stage1', offset: 0 });
 key(32);
-const drag = (phase, x) => roomInput(R, null, { x, y: 687, phase });
+const drag = (phase, x) => roomInput(R, null, { x, y: 707, phase });
 drag('down', 108);
+wheel(2);
+assert.equal(R.room.top, 1);
 drag('move', 486);
 assert.equal(music.playback().position, 0, 'Dragging should only preview the position');
 drag('up', 300);
 now += 10;
 assert.equal(music.time(), A.cues.stage1.loopEndSec / 2);
 assert.ok(music.playback().paused);
-click(300, 733);
-click(452, 733);
+click(300, 753);
+click(452, 753);
 key(187);
 assert.equal(music.playback().volume, .05);
 
-click(504, 687);
+click(504, 707);
 key();
 await settle();
 assert.equal(requests.at(-1), 'boss1');
@@ -71,6 +104,7 @@ now += .2;
 key();
 await settle();
 assert.equal(music.currentTrackId(), 'boss1');
+assert.equal(R.room.cursor, 2);
 key(76);
 const beforeRepeat = starts.length;
 now += A.cues.boss1.loopEndSec + .1;
@@ -91,6 +125,17 @@ now += A.cues.playerScore.loopEndSec + .1;
 key();
 await settle();
 assert.equal(music.currentTrackId(), 'title');
+assert.deepEqual([R.room.cursor, R.room.scroll], [0, 0]);
+
+// If the listener is browsing elsewhere, the player should advance without
+// pulling the window back to the playing track.
+wheel(3);
+tick(20);
+now += A.cues.title.loopEndSec + .1;
+key();
+await settle();
+assert.equal(music.currentTrackId(), 'stage1');
+assert.deepEqual([R.room.cursor, R.room.scroll], [3, 3]);
 
 // Resolve out of order. Loading time must not consume the intro or revive a stale track.
 delays.set('stage3', null);

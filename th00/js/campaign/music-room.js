@@ -2,8 +2,13 @@
 import { A } from './assets.js';
 import * as music from './music.js';
 import { HAN } from './typography.js';
+import { listWindow, repeatRow, scrollStep } from './menu-list.js';
 
-const FIRST = 94, STEP = 26;
+const LIST_TOP = 92, STEP = 32, VISIBLE = 13;
+const LIST_BOTTOM = LIST_TOP + VISIBLE * STEP;
+const DETAILS_Y = 525;
+// Disc, notes and transport share the same local coordinates for drawing and input.
+const SEEK_Y = 182, BUTTON_Y = 228;
 const TRACK_LABELS = { title: 'Title', ending: 'Ending', staff: 'Staff Roll', playerScore: 'Game Over' };
 const LATIN = 'Georgia,"Times New Roman",serif';
 const GOLD = '#ffe0a6', WHITE = '#f4f9ff', ICE = '#b7d4f5';
@@ -27,7 +32,8 @@ export function enterRoom(R) {
     const p = music.playback();
     // The title theme may have looped any number of times before entry.
     R.room = {
-        cues, cursor: 0, playing: 0, paused: false, repeat: false,
+        cues, cursor: 0, top: 0, scroll: 0, held: 0, direction: 0,
+        playing: 0, paused: false, repeat: false,
         origin: p.loading ? 0 : p.elapsed - p.position,
         notes: cues.map(cue => noteLines(cue.comment))
     };
@@ -39,9 +45,21 @@ export function leaveRoom(R) {
     else music.playTrack('title');
 }
 
+function selectTrack(r, index) {
+    r.cursor = index;
+    [r.top, r.scroll] = listWindow(index, r.cues.length, VISIBLE, r.top, r.scroll);
+}
+
+function scrollTracks(r, rows) {
+    const top = Math.max(0, Math.min(r.cues.length - VISIBLE, r.top + rows));
+    r.cursor += top - r.top;
+    r.top = top;
+}
+
 function play(r, index, auto = false) {
     const i = (index + r.cues.length) % r.cues.length;
-    if (!auto || r.cursor === r.playing) r.cursor = i;
+    // Let the listener browse while the album advances in the background.
+    if (r.cursor !== i && (!auto || r.cursor === r.playing)) selectTrack(r, i);
     r.playing = i;
     r.paused = r.primed = false;
     r.origin = 0;
@@ -63,8 +81,9 @@ function seek(r, p, sec) {
 }
 
 function click(r, p, { x, y, phase }) {
-    if (Math.abs(y - 687) <= 16 && x >= 82 && x <= 518 && !r.drag) r.drag = 'seek';
-    if (Math.abs(y - 733) <= 24 && x >= 442 && x <= 574 && !r.drag) r.drag = 'volume';
+    const localY = y - DETAILS_Y;
+    if (Math.abs(localY - SEEK_Y) <= 16 && x >= 82 && x <= 518 && !r.drag) r.drag = 'seek';
+    if (Math.abs(localY - BUTTON_Y) <= 24 && x >= 442 && x <= 574 && !r.drag) r.drag = 'volume';
     if (r.drag) {
         const release = phase === 'up' || !phase;
         if (r.drag === 'volume') {
@@ -78,25 +97,49 @@ function click(r, p, { x, y, phase }) {
         return;
     }
     if (y < 78 && x > 452) return 'back';
-    const row = Math.round((y - FIRST) / STEP);
-    if (row >= 0 && row < r.cues.length && x >= 18 && x <= 582) {
+    if (y >= LIST_TOP && y < LIST_BOTTOM && x >= 18) {
+        if (x >= 568) {
+            if (y < LIST_TOP + STEP) scrollTracks(r, -1);
+            if (y >= LIST_BOTTOM - STEP) scrollTracks(r, 1);
+            return;
+        }
+        const row = Math.floor((y - LIST_TOP) / STEP + r.scroll);
+        if (row >= r.cues.length) return;
         r.cursor = row;
+        r.top = Math.min(row, Math.max(r.top, row - VISIBLE + 1));
         return row === r.playing ? toggle(r, p) : play(r, row);
     }
-    if (Math.abs(y - 733) > 24) return;
+    if (Math.abs(localY - BUTTON_Y) > 24) return;
     if (x >= 30 && x < 166) r.repeat = !r.repeat;
     else if (Math.abs(x - 243) < 26) play(r, r.playing - 1);
     else if (Math.abs(x - 300) < 28) toggle(r, p);
     else if (Math.abs(x - 357) < 26) play(r, r.playing + 1);
 }
 
-export function roomInput(R, code, point) {
+export function roomInput(R, code, point, direction = 0) {
     const r = R.room, p = music.playback();
+    if (point?.phase === 'wheel') {
+        if (!r.drag) scrollTracks(r, point.rows);
+        return;
+    }
     if (point) return click(r, p, point);
     if (r.drag) return;
+    if (code === undefined) {
+        if (!direction || direction !== r.direction) r.held = 0;
+        r.direction = direction;
+        if (direction && repeatRow(++r.held)) {
+            const next = r.cursor + direction;
+            if (next >= 0 && next < r.cues.length) selectTrack(r, next);
+        }
+        r.scroll = scrollStep(r.scroll, r.top);
+    }
     switch (code) {
-        case 38: case 87: r.cursor = (r.cursor + r.cues.length - 1) % r.cues.length; break;
-        case 40: case 83: r.cursor = (r.cursor + 1) % r.cues.length; break;
+        case 38: case 87: case 40: case 83: {
+            r.held = 0;
+            const step = code === 38 || code === 87 ? -1 : 1;
+            selectTrack(r, (r.cursor + step + r.cues.length) % r.cues.length);
+            break;
+        }
         case 90: case 13:
             if (r.cursor !== r.playing || p.failed) play(r, r.cursor);
             else if (r.paused) toggle(r, p);
@@ -143,7 +186,7 @@ function star(g, x, y, size, color) {
 
 function disc(g, beats) {
     g.save();
-    g.translate(87, 565);
+    g.translate(87, 60);
     g.rotate(beats * Math.PI / 48);
     g.lineWidth = 1;
     g.strokeStyle = '#b9dbfb99';
@@ -175,8 +218,14 @@ function trackList(g, r, beats) {
     band.addColorStop(.15, '#568ada9e');
     band.addColorStop(.82, '#446ab580');
     band.addColorStop(1, '#659beb00');
-    for (const [i, cue] of r.cues.entries()) {
-        const y = FIRST + i * STEP;
+    g.save();
+    g.beginPath();
+    g.rect(0, LIST_TOP, 600, LIST_BOTTOM - LIST_TOP);
+    g.clip();
+    const first = Math.floor(r.scroll);
+    for (let i = first; i < Math.min(r.cues.length, first + VISIBLE + 1); i++) {
+        const cue = r.cues[i];
+        const y = LIST_TOP + (i - r.scroll + .5) * STEP;
         const selected = i === r.cursor, playing = i === r.playing;
         const color = playing ? GOLD : selected ? WHITE : ICE;
         if (selected) {
@@ -197,6 +246,9 @@ function trackList(g, r, beats) {
         text(g, label, 461, y, 'italic 16px ' + LATIN, color, 'right');
         text(g, clock(cue.albumEndSec ?? cue.loopEndSec), 560, y, '16px ' + LATIN, color, 'right');
     }
+    g.restore();
+    if (r.top > 0) text(g, '▲', 580, LIST_TOP + STEP / 2, '15px serif', GOLD, 'center');
+    if (r.top + VISIBLE < r.cues.length) text(g, '▼', 580, LIST_BOTTOM - STEP / 2, '15px serif', GOLD, 'center');
 }
 
 function slider(g, x, y, w, fraction, color) {
@@ -211,20 +263,20 @@ function slider(g, x, y, w, fraction, color) {
 
 function controls(g, r, p) {
     const position = r.drag === 'seek' ? r.scrub : p.position;
-    text(g, clock(position), 40, 687, '16px ' + LATIN, GOLD);
-    slider(g, 96, 687, 408, position / p.duration, GOLD);
-    text(g, clock(p.duration), 560, 687, '16px ' + LATIN, ICE, 'right');
-    text(g, r.repeat ? 'L   单曲循环' : 'L   顺序播放', 40, 733, '16px ' + HAN, ICE);
-    text(g, Math.round(p.volume * 100) + '%', 437, 733, '15px ' + LATIN, ICE, 'right');
-    slider(g, 452, 733, 108, p.volume, ICE);
+    text(g, clock(position), 40, SEEK_Y, '16px ' + LATIN, GOLD);
+    slider(g, 96, SEEK_Y, 408, position / p.duration, GOLD);
+    text(g, clock(p.duration), 560, SEEK_Y, '16px ' + LATIN, ICE, 'right');
+    text(g, r.repeat ? 'L   单曲循环' : 'L   顺序播放', 40, BUTTON_Y, '16px ' + HAN, ICE);
+    text(g, Math.round(p.volume * 100) + '%', 437, BUTTON_Y, '15px ' + LATIN, ICE, 'right');
+    slider(g, 452, BUTTON_Y, 108, p.volume, ICE);
     g.strokeStyle = '#ffe0a6ae';
     g.lineWidth = 1.5;
     g.beginPath();
-    g.arc(300, 733, 22, 0, Math.PI * 2);
+    g.arc(300, BUTTON_Y, 22, 0, Math.PI * 2);
     g.stroke();
     for (const dir of [-1, 0, 1]) {
         g.save();
-        g.translate(300 + dir * 57, 733);
+        g.translate(300 + dir * 57, BUTTON_Y);
         g.fillStyle = dir ? WHITE : GOLD;
         if (!dir && !p.paused && !p.failed) {
             g.fillRect(-7, -9, 5, 18);
@@ -263,20 +315,21 @@ export function renderRoom(R, g) {
     rule.addColorStop(0, '#f4cf9000');
     rule.addColorStop(.5, '#f4cf90cc');
     rule.addColorStop(1, '#f4cf9000');
-    for (const y of [76, 505]) {
+    for (const y of [76, DETAILS_Y]) {
         g.fillStyle = rule;
         g.fillRect(0, y, 600, 1);
         star(g, 300, y, 5, GOLD);
     }
     trackList(g, r, beats);
+    g.translate(0, DETAILS_Y);
     disc(g, beats);
     const status = p.failed ? '加载失败，空格重试' : p.paused ? '已暂停' : p.loading ? '载入中…' : '正在播放';
-    text(g, cue.title, 160, 542, '700 25px ' + HAN, WHITE);
-    text(g, cue.subtitle, 160, 570, 'italic 18px ' + LATIN, ICE);
+    text(g, cue.title, 160, 37, '700 25px ' + HAN, WHITE);
+    text(g, cue.subtitle, 160, 65, 'italic 18px ' + LATIN, ICE);
     const detail = cue.bpm ? cue.bpm + ' BPM' : TRACK_LABELS[cue.id];
-    text(g, status + '　·　' + detail, 160, 597, '15px ' + HAN, GOLD);
+    text(g, status + '　·　' + detail, 160, 92, '15px ' + HAN, GOLD);
     const lines = r.notes[r.playing];
-    lines.forEach((s, i) => text(g, s, 40, lines.length === 1 ? 644 : 632 + i * 24, '17px ' + HAN, WHITE));
+    lines.forEach((s, i) => text(g, s, 40, lines.length === 1 ? 139 : 127 + i * 24, '17px ' + HAN, WHITE));
     controls(g, r, p);
     g.restore();
 }

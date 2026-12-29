@@ -27,6 +27,18 @@ function focusedDamage() {
 }
 const damagePerSecond = focusedDamage();
 
+// Compare the values actually sent to the health bar, after rank overrides
+// and co-op scaling, for both phases of every stage.
+const finale = BOSSES[STAGE_INFO[6].bossId].midboss;
+for (const d of Object.values(DIFF)) {
+    for (const coop of [false, true]) {
+        const stats = phase => [phase.kind, phaseHealth(phase, d, true, coop)];
+        for (const def of Object.values(BOSSES)) {
+            assert.deepEqual(def.midboss.map(stats), finale.map(stats), `${def.id} midboss rank ${d} coop ${coop}`);
+        }
+    }
+}
+
 // Replay a recorded pattern aimed at centre. Track every reachable point
 // from the starting position at the slower pilot's focused speed, taking
 // one cardinal step every two ticks. The intermediate frame gets a full

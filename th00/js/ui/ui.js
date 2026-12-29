@@ -61,11 +61,13 @@ function setupEventListeners() {
     canvas_dom.addEventListener("mouseleave", clearPointer);
     let wheelDelta = 0, lastWheel = 0;
     canvas_dom.addEventListener('wheel', e => {
-        if (game.campaign?.state !== 'spellsel' || !game.state.isRunning || e.ctrlKey || !e.deltaY) return;
+        const state = game.campaign?.state;
+        if ((state !== 'spellsel' && state !== 'music') || !game.state.isRunning || e.ctrlKey || !e.deltaY) return;
         e.preventDefault();
+        if (game.campaign.room?.drag) return;
         if (e.timeStamp - lastWheel > 180 || wheelDelta * e.deltaY < 0) wheelDelta = 0;
         lastWheel = e.timeStamp;
-        wheelDelta += e.deltaMode ? Math.sign(e.deltaY) : e.deltaY / 46;
+        wheelDelta += e.deltaMode ? Math.sign(e.deltaY) : e.deltaY / (state === 'music' ? 32 : 46);
         const rows = Math.trunc(wheelDelta);
         wheelDelta -= rows;
         if (rows) game.campaignInput(null, { phase: 'wheel', rows: Math.max(-3, Math.min(3, rows)) });
@@ -248,11 +250,13 @@ function handleMouseDown(e) {
         return;
     }
 
-    if (game.settings.inputMode !== "mouse") return;
+    // A click on the black canvas starts any mode without changing the pilot's device.
+    if (game.settings.inputMode === 'mouse') {
+        updateMousePosition(e);
+        TH00_INPUT_STATE.mouseDown = true;
+    } else if (game.state.hasStarted || e.target !== canvas_dom) return;
 
     e.preventDefault();
-    updateMousePosition(e);
-    TH00_INPUT_STATE.mouseDown = true;
     startOrResumeGame();
 }
 

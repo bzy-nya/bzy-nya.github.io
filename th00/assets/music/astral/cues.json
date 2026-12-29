@@ -70,11 +70,11 @@
       {
         "name": "b",
         "startBar": 37,
-        "endBar": 53
+        "endBar": 45
       },
       {
         "name": "midboss",
-        "startBar": 53,
+        "startBar": 45,
         "endBar": 61
       },
       {
