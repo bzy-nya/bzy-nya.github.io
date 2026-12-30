@@ -1750,7 +1750,7 @@ function renderEnding(g, run, R) {
 
     g.font = `700 28px ${HAN}`;
     g.fillStyle = '#ffffff';
-    g.fillText(end.isTrue ? 'ALL CLEAR!' : 'STAGE 6 CLEAR', W / 2, cardY + 80);
+    g.fillText(end.isTrue ? 'ALL CLEAR!' : 'FINALE CLEAR', W / 2, cardY + 80);
 
     g.font = `500 15px ${HAN}`;
     g.fillStyle = '#cfe0ff';

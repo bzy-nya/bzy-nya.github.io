@@ -163,7 +163,7 @@ export function renderCards(R, g) {
     CARD_PAGES.forEach((cards, i) => {
         const x = TAB_X + TAB_W * (i + .5);
         const on = i === m.cardStage;
-        text(g, i === 5 ? 'Finale' : STAGE_INFO[cards[0].stageN].label, x, TAB_Y, (on ? 'italic bold 19px ' : 'italic 17px ') + LATIN, on ? GOLD : ICE, 'center', 74);
+        text(g, i === 5 ? 'Finale' : STAGE_INFO[cards[0].stageN].label, x, TAB_Y, (on ? 'italic bold 17px ' : 'italic 15px ') + LATIN, on ? GOLD : ICE, 'center', 82);
         if (on) text(g, '✦', x, TAB_Y + 19, '13px serif', GOLD, 'center');
     });
     g.shadowColor = '#02091e';

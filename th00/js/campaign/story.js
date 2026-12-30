@@ -13,12 +13,12 @@ export const CAST = {
 };
 
 export const STAGE_INFO = {
-    1: { label: 'Stage I', title: '雾之湖・逆星之夜', sub: 'Stars beneath the Misty Lake', stage: 'stage1', boss: 'boss1', bossId: 'ruri' },
-    2: { label: 'Stage II', title: '魔法森林的七色天窗', sub: 'Prism Canopy over the Forest of Magic', stage: 'stage2', boss: 'boss2', bossId: 'ruriko' },
-    3: { label: 'Stage III', title: '观星之塔', sub: 'The Tower that Counts the Stars', stage: 'stage3', boss: 'boss3', bossId: 'souma' },
-    4: { label: 'Stage IV', title: '云海之上的鹊桥', sub: 'A Magpie Bridge above the Sea of Clouds', stage: 'stage4', boss: 'boss4', bossId: 'akane' },
-    5: { label: 'Stage V', title: '星界・日蚀回廊', sub: 'Corridor of the Black Sun', stage: 'stage5', boss: 'boss5', bossId: 'yura' },
-    6: { label: 'Stage VI', title: '天球星殿', sub: 'Palace of the Celestial Sphere', stage: 'stage6', boss: 'boss6', bossId: 'sorane' }
+    1: { label: 'Chapter I', title: '雾之湖・逆星之夜', sub: 'Stars beneath the Misty Lake', stage: 'stage1', boss: 'boss1', bossId: 'ruri' },
+    2: { label: 'Chapter II', title: '魔法森林的七色天窗', sub: 'Prism Canopy over the Forest of Magic', stage: 'stage2', boss: 'boss2', bossId: 'ruriko' },
+    3: { label: 'Chapter III', title: '观星之塔', sub: 'The Tower that Counts the Stars', stage: 'stage3', boss: 'boss3', bossId: 'souma' },
+    4: { label: 'Chapter IV', title: '云海之上的鹊桥', sub: 'A Magpie Bridge above the Sea of Clouds', stage: 'stage4', boss: 'boss4', bossId: 'akane' },
+    5: { label: 'Chapter V', title: '星界・日蚀回廊', sub: 'Corridor of the Black Sun', stage: 'stage5', boss: 'boss5', bossId: 'yura' },
+    6: { label: 'Chapter VI', title: '天球星殿', sub: 'Palace of the Celestial Sphere', stage: 'stage6', boss: 'boss6', bossId: 'sorane' }
 };
 
 export function getRouteId(teamId) {
@@ -549,12 +549,12 @@ export const STAFF_ROLL = [
     { kind: 'heading', text: 'CAST' },
     { kind: 'credit', role: '湖上的冰精', name: '琪露诺' },
     { kind: 'credit', role: '雾之湖的翠影', name: '大妖精' },
-    { kind: 'credit', role: 'Stage I · 拾星的宵暗妖精', name: '星萤 露璃' },
-    { kind: 'credit', role: 'Stage II · 万华镜的付丧神', name: '宵镜 琉璃子' },
-    { kind: 'credit', role: 'Stage III · 浑天仪的机关人偶', name: '刻轮 苍真' },
-    { kind: 'credit', role: 'Stage IV · 织星的天女', name: '天织 茜' },
-    { kind: 'credit', role: 'Stage V · 黑日的守门人', name: '蚀星 幽罗' },
-    { kind: 'credit', role: 'Stage VI · 司掌天球谐律之神', name: '星御 穹音' },
+    { kind: 'credit', role: 'Chapter I · 拾星的宵暗妖精', name: '星萤 露璃' },
+    { kind: 'credit', role: 'Chapter II · 万华镜的付丧神', name: '宵镜 琉璃子' },
+    { kind: 'credit', role: 'Chapter III · 浑天仪的机关人偶', name: '刻轮 苍真' },
+    { kind: 'credit', role: 'Chapter IV · 织星的天女', name: '天织 茜' },
+    { kind: 'credit', role: 'Chapter V · 黑日的守门人', name: '蚀星 幽罗' },
+    { kind: 'credit', role: 'Finale · 司掌天球谐律之神', name: '星御 穹音' },
     { kind: 'space' },
     { kind: 'heading', text: 'SPECIAL THANKS' },
     { kind: 'credit', role: 'Original Touhou Project', name: 'Team Shanghai Alice / ZUN' },

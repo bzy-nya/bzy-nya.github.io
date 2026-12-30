@@ -561,8 +561,8 @@ export function renderStageTitle(g, st, stageN) {
     g.restore();
     g.shadowBlur = 5;
     g.shadowColor = '#020c24';
-    const stage = stageN === 6 ? 'FINAL STAGE' : 'STAGE   ' + STAGE[stageN];
-    text(g, stage, 0, -42, `bold 15px ${NUMBERS}`, GOLD, 'center', 3.3, 135);
+    const stage = stageN === 6 ? 'FINALE' : 'CHAPTER   ' + STAGE[stageN];
+    text(g, stage, 0, -42, `bold 15px ${NUMBERS}`, GOLD, 'center', 3.3, 185);
     text(g, st.title, 0, -1, `700 40px ${HAN}`, IVORY, 'center', 2.4, W - 54);
     text(g, st.sub, 0, 42, `italic 18px ${NUMBERS}`, WHITE, 'center', .35, W - 60);
     g.restore();

@@ -15,7 +15,7 @@ const records = new Set();
 let number = 0;
 for (const [i, page] of CARD_PAGES.entries()) {
     const info = STAGE_INFO[i + 1];
-    assert.equal(info.label, 'Stage ' + numerals[i]);
+    assert.equal(info.label, 'Chapter ' + numerals[i]);
     if (i < 5) assert.equal(PRACTICE_LABELS[i], `${info.label}　${info.title}`);
     const boss = BOSSES[info.bossId];
     const spells = [...boss.midboss, ...boss.phases].filter(p => p.kind === 'spell');
